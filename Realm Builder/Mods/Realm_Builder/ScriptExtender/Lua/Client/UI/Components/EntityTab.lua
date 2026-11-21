@@ -117,48 +117,16 @@ local function debugEntity(guid)
 
 end
 
-function EntityTab:RenderMonitorTab()
-    local monitorTab = self.tabBar:AddTabItem("Monitor")
+--- @param parent AttrTable
+function EntityTab:RenderTransformMonitors(parent)
+    local attrTable = parent
+    local proxy = MovableProxy.CreateByGuid(self.guid)
 
-    local debugBtn = monitorTab:AddButton(GetLoca("Debug Entity"))
-    debugBtn.OnClick = function()
-        debugEntity(self.guid)
+    if not proxy then
+        Error("Failed to create MovableProxy for entity with GUID: " .. self.guid)
+        attrTable:AddNewLine("Error")
+        return nil, nil, nil
     end
-
-    local attrs = {
-        TemplateId = self.templateId,
-        Guid = self.guid,
-        TemplateName = self.templateName,
-    }
-
-    local attrTable = ImguiElements.AddReadOnlyAttrTable(monitorTab, attrs)
-    self.attrTable = attrTable
-
-    local levelLine = attrTable:AddNewLine("Level :")
-    local levelTextMonitor = levelLine:AddInputText("") --[[@as ExtuiInputText]]
-    levelTextMonitor.ReadOnly = true
-    levelTextMonitor.AutoSelectAll = true
-    levelTextMonitor.Text = self.LastLevel or "N/A"
-
-    local levelTimer = Timer:Every(2000, function(timerID)
-        if not self.isValid then
-            return UNSUBSCRIBE_SYMBOL
-        end
-
-        local entity = Ext.Entity.Get(self.guid)
-
-        if not entity then
-            return UNSUBSCRIBE_SYMBOL
-        end
-
-        local level = entity and entity.Level and entity.Level.LevelName or nil
-        if level then
-            levelTextMonitor.Text = level
-            self.LastLevel = level
-        else
-            levelTextMonitor.Text = self.LastLevel or "N/A"
-        end
-    end)
 
     local savedTransform = nil --[[@as Transform?]]
     local positionDrag = nil --[[@as ExtuiDragScalar]]
@@ -167,31 +135,23 @@ function EntityTab:RenderMonitorTab()
     local function saveCurrentTransform()
         if savedTransform then return end
         savedTransform = {}
-        local proxy = MovableProxy.CreateByGuid(self.guid)
         if not proxy then return end
         savedTransform = proxy:GetTransform()
     end
 
     local pushTransformHistory = RBUtils.Debounce(1000, function ()
-        local toTransform = {
-            Translate = {RBGetPosition(self.guid)},
-            RotationQuat = {RBGetRotation(self.guid)},
-            Scale = {RBGetScale(self.guid)},
-        }
+        local toTransform = proxy:GetTransform()
 
         if savedTransform then
+            local fromTransform = RBUtils.DeepCopy(savedTransform)
             HistoryManager:PushCommand({
                 Redo = function()
-                    local proxy = MovableProxy.CreateByGuid(self.guid)
-                    if not proxy then return end
                     proxy:SetTransform(toTransform)
                 end,
                 Undo = function()
-                    local proxy = MovableProxy.CreateByGuid(self.guid)
-                    if not proxy then return end
-                    proxy:SetTransform(savedTransform)
+                    proxy:SetTransform(fromTransform)
                 end,
-                Description = GetLoca("Transform Change") .. " - " .. self.displayName,
+                Description = GetLoca("Transform Change From Entity Tab") .. " - " .. self.displayName,
             })
             savedTransform = nil
         end
@@ -246,8 +206,6 @@ function EntityTab:RenderMonitorTab()
 
         saveCurrentTransform()
         if not savedTransform then return end
-        local proxy = MovableProxy.CreateByGuid(self.guid)
-        if not proxy then return end
         proxy:SetWorldTranslate(newPos)
     end
 
@@ -344,8 +302,6 @@ function EntityTab:RenderMonitorTab()
 
         saveCurrentTransform()
         if not savedTransform then return end
-        local proxy = MovableProxy.CreateByGuid(self.guid)
-        if not proxy then return end
         proxy:SetWorldRotation(finalQuat)
     end
 
@@ -442,6 +398,55 @@ function EntityTab:RenderMonitorTab()
         end
     end)
 
+
+    return positionTimer, rotationTimer, scaleTimer
+end
+
+function EntityTab:RenderMonitorTab()
+    local monitorTab = self.tabBar:AddTabItem("Monitor")
+
+    local debugBtn = monitorTab:AddButton(GetLoca("Debug Entity"))
+    debugBtn.OnClick = function()
+        debugEntity(self.guid)
+    end
+
+    local attrs = {
+        TemplateId = self.templateId,
+        Guid = self.guid,
+        TemplateName = self.templateName,
+    }
+
+    local attrTable = ImguiElements.AddReadOnlyAttrTable(monitorTab, attrs)
+    self.attrTable = attrTable
+
+    local levelLine = attrTable:AddNewLine("Level :")
+    local levelTextMonitor = levelLine:AddInputText("") --[[@as ExtuiInputText]]
+    levelTextMonitor.ReadOnly = true
+    levelTextMonitor.AutoSelectAll = true
+    levelTextMonitor.Text = self.LastLevel or "N/A"
+
+    local levelTimer = Timer:Every(2000, function(timerID)
+        if not self.isValid then
+            return UNSUBSCRIBE_SYMBOL
+        end
+
+        local entity = Ext.Entity.Get(self.guid)
+
+        if not entity then
+            return UNSUBSCRIBE_SYMBOL
+        end
+
+        local level = entity and entity.Level and entity.Level.LevelName or nil
+        if level then
+            levelTextMonitor.Text = level
+            self.LastLevel = level
+        else
+            levelTextMonitor.Text = self.LastLevel or "N/A"
+        end
+    end)
+
+    local positionTimer, rotationTimer, scaleTimer = self:RenderTransformMonitors(attrTable)
+
     self.monitorTimers = { positionTimer, rotationTimer, levelTimer, scaleTimer }
 
     local renderer = RB_GLOBALS.MainMenu.transformBar:CreateBindPopup(self.guid)
@@ -465,18 +470,19 @@ function EntityTab:RenderFilterTab()
     self.noteInput = self.filterTab:AddInputText(GetLoca("Note"), entInfo.Note or "")
 
     self.noteInput.OnChange = function(text)
-        entInfo.Note = text.Text
+        EntityStore:SetNote(self.guid, text.Text)
         self:OnChange()
     end
 
     self.groupInput = self.filterTab:AddInputText(GetLoca("Group"), entInfo.Group or "")
 
     self.groupInput.OnChange = function(text)
-        entInfo.Group = text.Text
+        EntityStore:SetGroup(self.guid, text.Text)
         self:OnChange()
     end
 
     self.tagsInput = self.filterTab:AddInputText(GetLoca("Tags"))
+    self.tagsInput.EnterReturnsTrue = true
 
     self.tagsAddButton = self.filterTab:AddButton("+")
     self.tagsRemoveButton = self.filterTab:AddButton(" - ")
@@ -499,7 +505,13 @@ function EntityTab:RenderFilterTab()
         self.allTags.Label = tagStr
     end
 
+    --- @param text ExtuiInputText
     self.tagsInput.OnChange = function(text)
+        if text.EnterReturnsTrue then
+            EntityStore:ToggleTagFromEntity(self.guid, text.Text)
+            text.Text = ""
+        end
+
         if text.Text == "" then
             ImguiHelpers.SetImguiDisabled(self.tagsAddButton, true)
             ImguiHelpers.SetImguiDisabled(self.tagsRemoveButton, true)
@@ -519,7 +531,7 @@ function EntityTab:RenderFilterTab()
                 Warning("[EntityTab] Cannot add duplicate tag: " .. tag .. " for GUID: " .. self.guid)
                 return
             end
-            table.insert(entInfo.Tags, tag)
+            EntityStore:AddTagToEntity(self.guid, tag)
             self.tagsInput.Text = ""
             self.tagsAddButton.Disabled = true
             self.tagsRemoveButton.Disabled = true
@@ -534,7 +546,7 @@ function EntityTab:RenderFilterTab()
         local tag = self.tagsInput.Text
         if tag and tag ~= "" then
             if table.find(entInfo.Tags, tag) then
-                RBTableUtils.ToggleEntry(entInfo.Tags, tag)
+                EntityStore:RemoveTagFromEntity(self.guid, tag)
             else
                 Warning("[EntityTab] Cannot remove tag that doesn't exist: " .. tag .. " for GUID: " .. self.guid)
                 return

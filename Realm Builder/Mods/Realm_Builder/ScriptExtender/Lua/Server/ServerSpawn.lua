@@ -88,7 +88,7 @@ local function spawnHandler(data)
         return { Guid = previewItem, TemplateId = template }
     end
 
-    local newGuid = EntityManager:CreateAt(template, position[1], position[2], position[3], rotation[1], rotation
+    local newGuid, templateType = EntityManager:CreateAt(template, position[1], position[2], position[3], rotation[1], rotation
         [2], rotation[3], rotation[4])
 
     if not newGuid then
@@ -100,6 +100,7 @@ local function spawnHandler(data)
     entInfo.Visible = true
     entInfo.Guid = newGuid
     entInfo.TemplateId = template
+    entInfo.TemplateType = templateType or "Unknown"
 
     if entInfo.Scale then
         NetChannel.SetVisualTransform:Broadcast({ Guid = newGuid, Transforms = { [newGuid] = { Scale = entInfo.Scale } } })

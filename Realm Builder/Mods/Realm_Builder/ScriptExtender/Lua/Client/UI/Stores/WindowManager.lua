@@ -18,6 +18,7 @@ WindowManager = WindowManager or {}
 --- @type table<string, WindowEntry[]>
 local WindowMap = {}
 local handleToEntryMap = {}
+--- @type ExtuiWindow | nil
 local mainWindowHandle = nil
 
 --- @param guid string
@@ -161,4 +162,12 @@ function WindowManager.ApplyGuiParams(window)
             window:SetStyle(name, a, b)
         end
     end
+end
+
+--- @param guiColor GuiColor
+--- @return vec4 | nil
+function WindowManager.GetGuiColor(guiColor)
+    local mainWindow = mainWindowHandle
+    if not mainWindow then return nil end
+    return mainWindow:GetColor(guiColor)
 end

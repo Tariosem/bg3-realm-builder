@@ -6,7 +6,7 @@
 Commands = Commands or {}
 
 --- @param proxies RB_MovableProxy[]
---- @param transform table< RB_MovableProxy, {Translate: Vec3|nil, RotationQuat: Quat|nil, Scale: Vec3|nil} >|{Translate: Vec3|nil, RotationQuat: Quat|nil, Scale: Vec3|nil}
+--- @param transform Transform
 --- @param notRecordHistory boolean|nil
 function Commands.SetTransform(proxies, transform, notRecordHistory)
     local redoTransforms = {}

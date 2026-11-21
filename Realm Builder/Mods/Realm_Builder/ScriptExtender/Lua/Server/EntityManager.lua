@@ -2,7 +2,7 @@
 --- @field SavedEntities table<string, EntityData>
 --- @field CachedTransforms table<string, Transform>
 --- @field CachedEntityData table<string, EntityData>
---- @field CreateAt fun(self: EntityManager, TemplateId: string, x:number?, y:number?, z:number?, rx:number?, ry:number?, rz:number?, w:number?): string|nil
+--- @field CreateAt fun(self: EntityManager, TemplateId: string, x:number?, y:number?, z:number?, rx:number?, ry:number?, rz:number?, w:number?): string|nil, string|nil
 --- @field AddEntity fun(self: EntityManager, guid: string): string|nil
 --- @field SetEntity fun(self: EntityManager, guid: string, entInfo: EntityData)
 --- @field LoadFromModVar fun(self: EntityManager):any
@@ -330,7 +330,7 @@ function EntityManager:CreateAt(templateId, x, y, z, rx, ry, rz, w)
         TemplateName = templateId
     end
 
-    return newGuid
+    return newGuid, templateType
 end
 
 --[[
@@ -555,6 +555,7 @@ function EntityManager:GetEntityForClients(guid)
 
     local item = {
         TemplateId = entityData.TemplateId or Osi.GetTemplate(entityData.Guid),
+        TemplateType = serverItem and serverItem.Template and serverItem.Template.TemplateType or "Unknown",
         Guid = entityData.Guid or guid,
         CanInteract = Osi.GetCanInteract(entityData.Guid) == 1 or false,
         Visible = Osi.IsInvisible(entityData.Guid) ~= 1 or false,

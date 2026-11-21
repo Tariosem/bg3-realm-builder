@@ -122,7 +122,7 @@ for i = 0, 9 do
     KeybindHelpers.ShiftKeyToChar["KP_" .. i] = tostring(i)
 end
 
---- @param e SimplifiedInputEvent|EclLuaKeyInputEvent
+--- @param e SimplifiedInputEvent|EclLuaKeyInputEventParams
 function KeybindHelpers.ParseInputToCharInput(e)
     local isShift = false
     local mask = RBUtils.LightCToArray(e.Modifiers) or {}

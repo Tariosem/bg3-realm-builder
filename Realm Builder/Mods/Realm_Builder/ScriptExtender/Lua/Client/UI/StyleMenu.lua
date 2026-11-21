@@ -134,6 +134,7 @@ function StyleMenu:RenderColorPickers()
 
     local colorPickers = {}
 
+    --- @type table<string, RB_UI_Tree>
     local colorTrees = {}
 
     --- @type GuiColorCategories[]
@@ -159,6 +160,7 @@ function StyleMenu:RenderColorPickers()
     end
 
     local colorsMap = GetAllGuiColorNames()
+    --- @type {Key: GuiColor, Value: GuiColorCategories}[]
     local colorsArray = RBTableUtils.MapToSortedArrayByFunc(colorsMap, function(a, b)
         local aIndex = colorOrderMap[a.Value] or (#colorOrder + 1)
         local bIndex = colorOrderMap[b.Value] or (#colorOrder + 1)
@@ -203,8 +205,12 @@ function StyleMenu:RenderColorPickers()
         for colorName, colorValue in pairs(generatedColors) do
             colorValue = {colorValue[1], colorValue[2], colorValue[3], colorValue[4] or c.Color[4]}
             local p = colorPickers[colorName]
+            if not p then
+                goto continue
+            end
             p.Color = colorValue
             p.OnChange()
+            ::continue::
         end
         themeAlphaSlider.Value = {themeColor[4] or 1, 0, 0, 0}
         self.saveFuncs.LOPMainColor = function()

@@ -286,6 +286,9 @@ Use [COLOR:HIGHLIGHT]Shift + X/Y/Z[/COLOR] to constrain the transformation to a 
 [COLOR:HIGHLIGHT]Hold Shift[/COLOR] for more precise movement.
 [COLOR:HIGHLIGHT]Right Click[/COLOR] to cancel the transformation.
 
+[COLOR:HIGHLIGHT]Alt[/COLOR] + [TransformEditor:Grab] to move the targets to the character you're controlling.
+[COLOR:HIGHLIGHT]Alt[/COLOR] + [TransformEditor:Rotate]/[TransformEditor:Scale] to reset the targets' rotation/scale to 0/1.
+
 Check the [COLOR:LIGHTBLUE]Keybind[/COLOR] menu to see more short-cuts for the transform toolbar.
 [COLOR:LIGHTRED]Caution[/COLOR]: Some of the keybinds are only available when the toolbar is opened.]],
         WrapPos = 60
@@ -406,9 +409,9 @@ Where you can view and edit the selected item's properties.
         Position = { 0.56, 0.5 },
         Description = [[In visual tab, you can also save the item's visual properties as a preset
 
-[COLOR:LIGHTGREEN](1)[/COLOR] Edit the item then type the name in the input box above, press [COLOR:HIGHLIGHT]Return[/COLOR] or click the [COLOR:LIGHTBLUE]Save[/COLOR] Button to save it.
+[COLOR:LIGHTGREEN]Step 1[/COLOR] Edit the item then type the name in the input box above, press [COLOR:HIGHLIGHT]Return[/COLOR] or click the [COLOR:LIGHTBLUE]Save[/COLOR] Button to save it.
 
-[COLOR:LIGHTGREEN](2)[/COLOR] Once saved, you can select the preset from the combo box below and click [COLOR:LIGHTBLUE]Load[/COLOR] to apply the preset to the item with the same template.
+[COLOR:LIGHTGREEN]Step 2[/COLOR] Once saved, you can select the preset from the combo box below and click [COLOR:LIGHTBLUE]Load[/COLOR] to apply the preset to the item with the same template.
 
 [COLOR:HIGHLIGHT]Right Click[/COLOR] on the material or effect to open the context menu, where hides several functions.]]
     },

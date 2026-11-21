@@ -186,7 +186,7 @@ function ImguiElements.AddCollapsingTable(parent, mainAreaTitle, sideBarTitle, o
     ud.TitleCell = titleCell
 
     cT.ColumnDefs[1] = {}
-    cT.ColumnDefs[sideBarIndex] = { Width = ud.SideBarWidth }
+    cT.ColumnDefs[sideBarIndex] = { Width = ud.SideBarWidth, WidthFixed = true }
     cT.ColumnDefs[mainAreaIndex] = { Width = ud.MainAreaWidth, WidthStretch = true }
 
     collapseButtonTable.ColumnDefs[1] = {}

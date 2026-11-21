@@ -250,7 +250,8 @@ ThemeHelpers = ThemeHelpers or {}
 --- @param bg vec4
 --- @return table<GuiColor, vec4>
 function ThemeHelpers.GenerateTheme(accent, accent2, bg)
-    local colors = {} --[[@as table<GuiColor, vec4> ]]
+    --- @type table<GuiColor, vec4>
+    local colors = {}
     accent2 = accent2 or accent
 
     ----------------------------------------------------
@@ -291,10 +292,10 @@ function ThemeHelpers.GenerateTheme(accent, accent2, bg)
     -- Tabs
     ----------------------------------------------------
     colors["Tab"]                       = colors["HeaderActive"]
-    colors["TabActive"]                 = colors["Header"]
+    colors["TabSelected"]               = colors["Header"]
     colors["TabHovered"]                = colors["HeaderHovered"]
-    colors["TabUnfocused"]              = ColorUtils.AdjustColor(colors["Tab"], -0.05, 0)
-    colors["TabUnfocusedActive"]        = ColorUtils.AdjustColor(colors["TabActive"], -0.05, 0)
+    --colors["TabUnfocused"]              = ColorUtils.AdjustColor(colors["Tab"], -0.05, 0)
+    colors["TabDimmedSelected"]         = ColorUtils.AdjustColor(colors["TabSelected"], -0.05, 0)
     colors["TabDimmedSelectedOverline"] = ColorUtils.AdjustColor(accent, 0.05, -0.1)
 
     ----------------------------------------------------
@@ -320,7 +321,7 @@ function ThemeHelpers.GenerateTheme(accent, accent2, bg)
     ----------------------------------------------------
     -- Navigation & Windows
     ----------------------------------------------------
-    colors["NavHighlight"]          = accent2
+    --colors["NavHighlight"]          = accent2
     colors["NavWindowingHighlight"] = ColorUtils.AdjustColor(accent, 0, 0, -0.25)
     colors["NavWindowingDimBg"]     = ColorUtils.AdjustColor(bg, 0, 0, -0.65)
     colors["ModalWindowDimBg"]      = ColorUtils.AdjustColor(bg, 0, 0, -0.65)

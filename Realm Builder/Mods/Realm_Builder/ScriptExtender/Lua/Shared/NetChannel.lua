@@ -9,7 +9,7 @@ NetChannel = NetChannel or {}
 --- @field SendToClient fun(channel:self , data:any, user:number)
 --- @field RequestToClient fun(channel:self , data:any, user:number, callback: fun(response:any))
 --- @field Broadcast fun(channel:self , data:any)
---- @field OnMessage fun(channel:self, data:LuaNetMessageEvent)
+--- @field OnMessage fun(channel:self, data:LuaNetMessageEventParams)
 
 --- @class TNetChannel<T>
 --- @field SetHandler fun(channel:self, handler: fun(data:T, userID:number))

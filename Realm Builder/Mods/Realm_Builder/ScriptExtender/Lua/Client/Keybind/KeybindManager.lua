@@ -364,6 +364,10 @@ local blacklist = {
         ["ShowSelection"] = true,
         ["ApplyGravity"] = true,
         ["FreezeGravity"] = true,
+        ["Snap3DCursor"] = true,
+        ["SnapToHover"] = true,
+        ["LookAtCursor"] = true,
+        ["MoveToCursor"] = true,
     },
 }
 

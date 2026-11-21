@@ -129,24 +129,38 @@ local GuiStyleVarCategory = {
 --- @alias GuiColorCategories "Color.Text"|"Color.Background"|"Color.Border"|"Color.Table"|"Color.Button"|"Color.Frame"|"Color.Slider"|"Color.Window"|"Color.Nav"|"Color.Tab"|"Color.Separator"|"Color.Plot"|"Color.Other"
 --- @alias GuiStyleVarCategories "Var.Global"|"Var.Window"|"Var.Child"|"Var.Popup"|"Var.Frame"|"Var.Scrollbar"|"Var.Tab"|"Var.Separator"|"Var.Layout"|"Var.Align"|"Var.Table"|"Var.Other"
 
+local cache = {}
+
 ---@return table<GuiColor, GuiColorCategory>
 function GetAllGuiColorNames()
+    if cache.GuiColorNames then
+        return cache.GuiColorNames
+    end
+
     local names = {}
     for _, nameObject in pairs(Ext.Enums.GuiColor) do
         local name = tostring(nameObject)
         names[name] = GuiColorCategory[name] or "Color.Other"
     end
 
+    cache.GuiColorNames = names
+
     return names
 end
 
 --- @return table<GuiStyleVar, GuiStyleVarCategory>
 function GetAllGuiStyleVarNames()
+    if cache.GuiStyleVarNames then
+        return cache.GuiStyleVarNames
+    end
+
     local names = {}
     for _, nameObject in pairs(Ext.Enums.GuiStyleVar) do
         local name = tostring(nameObject)
         names[name] = GuiStyleVarCategory[name] or "Var.Other"
     end
+
+    cache.GuiStyleVarNames = names
 
     return names
 end

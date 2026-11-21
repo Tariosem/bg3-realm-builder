@@ -23,9 +23,7 @@ MCM.Keybinding.SetCallback("key_toggle_browser_menu", function()
         return
     end
 
-    RB_GLOBALS.MainMenu.browserMenu.Open = not RB_GLOBALS.MainMenu.browserMenu.Open
 
-    --browserMenu.Open = not browserMenu.Open
 end)
 
 MCM.Keybinding.SetCallback("key_toggle_transform_toolbar", function()

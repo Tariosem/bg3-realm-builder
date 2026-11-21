@@ -47,6 +47,7 @@ function TransformToolbar:__init()
 
 end
 
+local pieMenu = Ext.Require("Client/UI/Elements/Custom/PieMenu.lua").new() --[[@as PieMenu]]
 function TransformToolbar:RegisterKeyInputEvents()
     if self.Registered then return end
     self.Registered = true
@@ -207,196 +208,156 @@ function TransformToolbar:RegisterKeyInputEvents()
         self:MoveCursor()
     end, GetLoca("Move the 3D cursor to the picking position."))
 
-    ttMod:RegisterEvent("Snap3DCursor", function(e)
-        if e.Event ~= "KeyDown" then return end
+    --- @return RB_MovableProxy[]
+    local function getSelection()
+        return RB_GLOBALS.TransformEditor.Target or {}
+    end
 
-        local function getCenterOfTargets()
-            if not RB_GLOBALS.TransformEditor.Target or #RB_GLOBALS.TransformEditor.Target == 0 then
-                return nil
-            end
+    --- @return boolean
+    local function itemCursorExist()
+        return self.Cursor and EntityHelpers.EntityExists(self.Cursor)
+    end
 
-            local center = Vec3.new(0, 0, 0)
-            for _, proxy in pairs(RB_GLOBALS.TransformEditor.Target) do
-                center = center + proxy:GetWorldTranslate()
-            end
-            center = center / #RB_GLOBALS.TransformEditor.Target
-            return center
-        end
-
-        local function setCursorPosition(pos)
-            local movable = MovableProxy.CreateByGuid(self.Cursor)
-            if not movable then
-                Warning("3D Cursor movable not found")
-                return
-            end
-            movable:SetWorldTranslate(pos)
-        end
-
+    --- @return RB_MovableProxy?
+    local function getCursor()
         if not self.Cursor then
-            self:CreateCursor(getCenterOfTargets())
-            return
+            local c = _C()
+            local mP = MovableProxy.CreateByGuid(c.Uuid.EntityUuid)
+            return mP
+        elseif Ext.Entity.Get(self.Cursor) then
+            return MovableProxy.CreateByGuid(self.Cursor)
         end
-        local center = getCenterOfTargets()
-        if center then
-            setCursorPosition(center)
-        end
-    end, GetLoca("Snap the 3D cursor to the center of selected objects."))
+    end
 
-    ttMod:RegisterEvent("SnapToHover", function(e)
-        if e.Event ~= "KeyDown" then return end
-        if not RB_GLOBALS.TransformEditor.Target or #RB_GLOBALS.TransformEditor.Target == 0 then return end
+    local div = Ext.Math.Div
+    local add = Ext.Math.Add
 
-        local hovered = PickingUtils.GetPickingGuid()
-        if not hovered or hovered == "" then
-            Debug("No valid target to snap to")
-            return
-        end
-        local hoveredProxy = MovableProxy.CreateByGuid(hovered)
-        if not hoveredProxy then
-            Debug("No valid target to snap to")
-            return
-        end
+    --- @type PieMenuOption[]
+    local pies = {
+        {
+            Text = "Cursor to Selected",
+            Callback = function (self, menu)
+                if not itemCursorExist() then return end
+                local cursor = getCursor()
+                if not cursor then return end
+                local selection = getSelection()
+                if #selection == 0 then return end
 
-        local targetTransform = hoveredProxy:GetTransform()
-
-        local targets = {}
-
-        for _, proxy in pairs(RB_GLOBALS.TransformEditor.Target or {}) do
-            table.insert(targets, proxy)
-        end
-
-        Commands.SnapToTarget(targets, targetTransform)
-    end, GetLoca("Snap selected entities to hovered entity"))
-
-    ttMod:RegisterEvent("LookAtCursor", function(e)
-        if e.Event ~= "KeyDown" then return end
-        if not RB_GLOBALS.TransformEditor.Target or #RB_GLOBALS.TransformEditor.Target == 0 then return end
-
-        local focusPoint = nil
-
-        local getPointFromRay = function()
-            local mouseRay = ScreenToWorldRay()
-            if not mouseRay then return nil end
-
-            local hit = mouseRay:IntersectClosest(cursorMaxDistance)
-            if not hit then
-                return nil
+                --- @type number[]|number
+                local center = {0, 0, 0}
+                for _, proxy in pairs(selection) do
+                    local pos = proxy:GetWorldTranslate()
+                    center = add(center, pos)
+                end
+                center = div(center, #selection)
+                
+                Commands.SetTransform({cursor}, {Translate = selection[#selection]:GetWorldTranslate()})
             end
-            return hit.Position
-        end
+        },
+        {
+            Text = "Cursor to Active",
+            Callback = function (self, menu)
+                if not itemCursorExist() then return end
+                local cursor = getCursor()
+                if not cursor then return end
+                local selection = getSelection()
+                if #selection == 0 then return end
 
-        if not self.Cursor then
-            focusPoint = getPointFromRay()
-        else
-            local cursorProxy = MovableProxy.CreateByGuid(self.Cursor)
-            if not cursorProxy then
-                focusPoint = getPointFromRay()
-            else
-                focusPoint = cursorProxy:GetWorldTranslate()
+                Commands.SetTransform({cursor}, {Translate = selection[#selection]:GetWorldTranslate()})
             end
-        end
-        
-        if not focusPoint then
-            Debug("No valid target to look at")
-            return
-        end
-        local targets = {} --[[@type RB_MovableProxy[] ]]
+        },
+        {
+            Text = "Cursor to Controlled",
+            Callback = function (self, menu)
+                if not itemCursorExist() then return end
+                local cursor = getCursor()
+                if not cursor then return end
+                local controlled = _C()
+                local controlledProxy = MovableProxy.CreateByGuid(controlled.Uuid.EntityUuid)
+                if not controlledProxy then return end
 
-        for _, proxy in pairs(RB_GLOBALS.TransformEditor.Target or {}) do
-            table.insert(targets, proxy)
-        end
-
-        local transforms = {}
-        for _, proxy in pairs(targets) do
-            local startPos = proxy:GetWorldTranslate()
-            local dir = (focusPoint - startPos):Normalize()
-            local rot = MathUtils.DirectionToQuat(dir, nil, "Z")
-
-            transforms[proxy] = {
-                RotationQuat = rot,
-            }
-        end
-
-        Commands.SetTransformSeparate(targets, transforms)
-    end, GetLoca("Rotate selected entities to look at the cursor."))
-
-    ttMod:RegisterEvent("MoveToCursor", function(e)
-        if e.Event ~= "KeyDown" then return end
-
-        local targets = RB_GLOBALS.TransformEditor.Target or {}
-        if #targets == 0 then return end
-
-        local pos, rot = nil, nil
-
-        if not self.Cursor or not EntityHelpers.EntityExists(self.Cursor) then
-            local ray = ScreenToWorldRay()
-            if not ray then
-                Debug("Can't get picking ray")
-                return
+                Commands.SetTransform({cursor}, {Translate = controlledProxy:GetWorldTranslate()})
             end
-            local hit = ray:IntersectClosest()
-            if not hit then
-                Debug("No valid position to move to")
-                return
+        },
+        {
+            Text = "Selection to Cursor",
+            Callback = function (self, menu)
+                local cursor = getCursor()
+                if not cursor then return end
+                local selection = getSelection()
+                local cursorPos = cursor:GetWorldTranslate()
+
+                Commands.SetTransform(selection, { Translate = cursorPos })
             end
-            pos = hit.Position
-            local normal = hit.Normal
-            if not pos or not normal then
-                Debug("No valid position to move to")
-                return
+        },
+        {
+            Text = "Selection to Cursor (Keep Offset)",
+            Callback =function (self, menu)
+                local cursor = getCursor()
+                if not cursor then return end
+                local selection = getSelection()
+                local center = {0, 0, 0}
+
+                --- @type table<RB_MovableProxy, vec3>
+                local selectionPos = {}
+                local offsets = {}
+                for _, proxy in pairs(selection) do
+                    local pos = proxy:GetWorldTranslate()
+                    selectionPos[proxy] = pos
+                    center = add(center, pos)
+                end
+
+                center = div(center, #selection)
+
+                for proxy, pos in pairs(selectionPos) do
+                    offsets[proxy] = pos - center
+                end
+
+                local cursorPos = cursor:GetWorldTranslate()
+
+                local setTransformCommands = {}
+                for proxy, offset in pairs(offsets) do
+                    local newPos = add(cursorPos, offset)
+                    setTransformCommands[proxy] = { Translate = newPos }
+                end
+
+                Commands.SetTransformSeparate(selection, setTransformCommands)
             end
-            rot = MathUtils.DirectionToQuat(normal, nil, "Y")
-        else
-            local cursorProxy = MovableProxy.CreateByGuid(self.Cursor)
-            if not cursorProxy then
-                Debug("3D Cursor movable not found")
-                return
+        },
+        {
+            Text = "Selection to Active",
+            Callback = function (self, menu)
+                local selection = getSelection()
+                if #selection == 0 then return end
+                local active = selection[#selection]
+                local activePos = active:GetWorldTranslate()
+
+                Commands.SetTransform(selection, { Translate = activePos })
             end
-            pos = cursorProxy:GetWorldTranslate()
-            rot = cursorProxy:GetWorldRotationQuat()
+        }
+    }
+
+    for _, pie in ipairs(pies) do
+        pieMenu:AddOption(pie)
+    end
+
+    ttMod:RegisterEvent("SnapPieMenu", function (e)
+        if e.Repeat then return end
+        if pieMenu:IsPicking() then
+            pieMenu:End()
+        elseif e.Event == "KeyDown" then
+            pieMenu:Start()
         end
-        local minY = math.huge
-        local centerXZ = Vec3.new(0, 0, 0)
+    end, "Open the snap pie menu.")
 
-        for _, proxy in ipairs(targets) do
-            local p = proxy:GetWorldTranslate()
-            centerXZ[1] = centerXZ[1] + p[1]
-            centerXZ[3] = centerXZ[3] + p[3]
-            if p[2] < minY then minY = p[2] end
+    --- in case user release the modifier key while pie menu is open
+    InputEvents.SubscribeKeyInput({}, function(e)
+        if not e.Event ~= "KeyUp" then return end
+        if not pieMenu:IsPicking() then return end
+        if e.Key == ttMod:GetKeyByEvent("SnapPieMenu").Key then
+            pieMenu:End()
         end
-
-        centerXZ[1] = centerXZ[1] / #targets
-        centerXZ[3] = centerXZ[3] / #targets
-
-        local center = Vec3.new(centerXZ[1], minY, centerXZ[3])
-        local locals = {}
-
-        for _, proxy in ipairs(targets) do
-            local p = proxy:GetWorldTranslate()
-            locals[proxy] = {
-                localPos = p - center,
-            }
-        end
-
-        --- @type table<RB_MovableProxy, Transform>
-        local transforms = {}
-
-        for proxy, data in pairs(locals) do
-            local newPos = pos + data.localPos
-
-            transforms[proxy] = {
-                Translate = newPos,
-            }
-        end
-
-        -- if only one target, also apply rotation
-        if #targets == 1 then
-            --- @diagnostic disable-next-line
-            transforms[targets[1]].RotationQuat = rot 
-        end
-
-        Commands.SetTransformSeparate(targets, transforms)
-    end, GetLoca("Move selected objects to the cursor position."))
+    end)
 
     ttMod:RegisterEvent("SnapToGround", function (e)
         if e.Event ~= "KeyDown" then return end
@@ -929,7 +890,6 @@ function TransformToolbar:CreateBindPopup(guid, showImmediately)
         nearByCombo:SetSelected(curParent)
         nearByCombo.OnChange = function(sel, selectedGuid, displayName)
             if not selectedGuid or selectedGuid == "" then return end
-            if selectedGuid == curParent then return end
             Commands.Bind({ guid }, selectedGuid)
         end
 

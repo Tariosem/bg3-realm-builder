@@ -22,6 +22,8 @@ function OutlinerMenu:__init(parent)
     self.hotKeySubs = {}
     self.selectedGuids = {}
 
+    self.FilteredCandiates = {}
+
     setmetatable(self, {
         __index = function(t, k)
             if k == "hoveringKey" then
@@ -153,7 +155,7 @@ local eyeHiddenHoverTint = {0.6,0.6,0.6,1}
 local eyeHiddenTint = {0.9,0.9,0.9,1}
 
 local eyeVisibleHoverTint = {0.9,0.9,0.9,1}
-local eyeVisibleTint = {0.5,0.5,0.5,1}
+local eyeVisibleTint = {0.8,0.8,0.8,1}
 
 
 local function setupEyeHover(image, hidden)
@@ -186,6 +188,7 @@ function OutlinerMenu:RenderTreeList()
 
     local treeList = self.propTreeList or TreeList.new(panel, "Outliner", tree)
     treeList.parent = panel
+    self.propTreeList = treeList
     self.hiddenRoots = self.hiddenRoots or {}
     self.imageRefs = {}
     self.eyeImageRefs = {}
@@ -351,7 +354,24 @@ function OutlinerMenu:RenderTreeList()
     end
 
     treeList.RenderTree = function (sel, key, node, fixedCell)
+        local nodeIcon = node:AddImageButton("NodeIcon##" .. key, RB_ICONS.Collection, IMAGESIZE.ROW) --[[@as ExtuiImageButton]]
+        nodeIcon.SameLine = true
+        StyleHelpers.ApplyBorderlessImageButtonStyle(nodeIcon)
         local treeSelectable = node:AddSelectable(key) --[[@as ExtuiSelectable]]
+
+        nodeIcon.OnClick = function ()
+            local tree = EntityStore.Tree
+            local guids = tree:CollectChildren(key)
+
+            local proxies = {}
+
+            for _, guid in pairs(guids) do
+                local proxy = MovableProxy.CreateByGuid(guid)
+                if proxy then table.insert(proxies, proxy) end
+            end
+
+            RB_GLOBALS.TransformEditor:Select(proxies)
+        end
 
         self:SetupTree(treeSelectable, key, node)
         local eyeIcon = self.hiddenRoots[key] and RB_ICONS.Eye_Slash or RB_ICONS.Eye
@@ -368,23 +388,27 @@ function OutlinerMenu:RenderTreeList()
     treeList.OnRenderComplete = function ()
     end
 
+    local function matchName(keywordIsEmpty, words, name)
+        if keywordIsEmpty then return true end
+        for _, word in ipairs(words) do
+            if string.find(string.lower(name), word) then return true end
+        end
+        return false
+    end
+
     treeList.FilterFunc = function(sel, key, keywords)
-        local words = RBStringUtils.SplitBySpace(keywords)
+        local keywordsIsEmpty = keywords == nil or keywords == ""
+        local words = keywordsIsEmpty and {} or RBStringUtils.SplitBySpace(keywords)
         local propData = EntityStore:GetStoredData(key)
         if not propData then
-            if not tree:IsLeaf(key) then
-                for _, word in ipairs(words) do
-                    if string.find(string.lower(key), word) then return true end
-                end
-            end
+            return matchName(keywordsIsEmpty, words, key)
+        end
+
+        if not self.FilteredCandiates or not self.FilteredCandiates[key] then
             return false
         end
 
-        for _, word in ipairs(words) do
-            if string.find(string.lower(propData.DisplayName or ""), word) then return true end
-        end
-
-        return false
+        return matchName(keywordsIsEmpty, words, propData.DisplayName or key)
     end
 
     treeList.UpdateSortCache = function (sel)
@@ -419,9 +443,11 @@ function OutlinerMenu:RenderTreeList()
         self:UpdateList()
     end
 
-    treeList:Render()
+    treeList.RenderCustomTopBar = function (sel, panel)
+        self:RenderTreeListTopBarFilter(panel)
+    end
 
-    self.propTreeList = treeList
+    treeList:Render()
 
     self:SetupSelectablePopup()
     self:SetupCollectionSelectablePopup()
@@ -1127,6 +1153,7 @@ function OutlinerMenu:OuterUpdateEyeIcon(guid)
 end
 
 function OutlinerMenu:Collapse()
+    self:CollapseFilterPanel()
     if self.propTreeList then
         self.propTreeList:Collapsed()
     end
@@ -1159,4 +1186,176 @@ function OutlinerMenu:Add(parent)
     local menu = OutlinerMenu.new(parent)
     menu:Render()
     return menu
+end
+
+--- @param panel ExtuiTreeParent
+function OutlinerMenu:RenderTreeListTopBarFilter(panel)
+    local treeList = self.propTreeList
+    if not treeList then return end
+
+    --- @type string[]
+    local includedTags = {}
+    local selectedGroup = nil
+    local noteFilter = nil
+
+    local function updateFilteredCandiates()
+        self.FilteredCandiates = EntityStore:Filter(includedTags, selectedGroup, noteFilter)
+        if treeList.RefreshSearch then
+            treeList:RefreshSearch()
+        end
+    end
+    updateFilteredCandiates()
+
+    panel.Label = "Filters"
+    local aT = ImguiElements.AddAlignedTable(panel)
+
+    --- @param e ExtuiInputText
+    aT:AddInputText("Note").OnChange = function (e)
+        noteFilter = e.Text
+        updateFilteredCandiates()
+    end
+
+    local groupPanel = aT:AddNewLine("Group")
+    local tagCnts = {} --[[@as table<string, number> ]]
+    local groupCnts = {} --[[@as table<string, number> ]]
+
+    local function updateCnts()
+        tagCnts, groupCnts = EntityStore:CountTagAndGroup()
+    end
+
+    updateCnts()
+
+    --- @param parent ExtuiTreeParent
+    --- @param str string
+    local function subText(parent, str)
+        local t = parent:AddText(str) --[[@as ExtuiText]]
+        t.Font = "Tiny"
+        t.SameLine = true
+        t:SetColor("Text", {0.5,0.5,0.5,1})
+    end
+
+    local function refreshGroupPanel()
+        ImguiHelpers.DestroyAllChildren(groupPanel)
+        local radios = {} --[[@as ExtuiRadioButton[] ]]
+
+        local function clearSelection()
+            for _, radio in ipairs(radios) do
+                radio.Active = false
+            end
+        end
+
+        --- @param e ExtuiRadioButton
+        local function onChange(e)
+            if e.Active then
+                e.Active = false
+                selectedGroup = nil
+            else
+                clearSelection()
+                e.Active = true
+                selectedGroup = e.UserData and e.UserData.GroupName
+            end
+            updateFilteredCandiates()
+        end
+
+        if not next(groupCnts) then
+            local t = groupPanel:AddText("No groups found") --[[@as ExtuiText]]
+            t.Font = "Tiny"
+            t:SetColor("Text", {0.5,0.5,0.5,1})
+            return
+        end
+
+        local sameLine = false
+        for groupName, cnt in pairs(groupCnts) do
+            local radio = groupPanel:AddRadioButton(groupName) --[[@as ExtuiRadioButton]]
+            radio.Active = selectedGroup == groupName
+            radio.SameLine = sameLine
+            sameLine = not sameLine
+            subText(groupPanel, "(" .. cnt .. ")")
+            radio.UserData = {
+                GroupName = groupName
+            }
+            radio.OnChange = onChange
+            table.insert(radios, radio)
+        end
+    end
+
+    local groupSub = EntityStore:SubscribeToFilterChange(function ()
+        selectedGroup = nil
+        updateCnts()
+        refreshGroupPanel()
+    end)
+    refreshGroupPanel()
+
+    local tagPanel = aT:AddNewLine("Tag")
+
+    local function removeTag(tag)
+        for i, t in ipairs(includedTags) do
+            if t == tag then
+                table.remove(includedTags, i)
+                break
+            end
+        end
+    end
+
+    local function addTag(tag)
+        for _, t in ipairs(includedTags) do
+            if t == tag then
+                return
+            end
+        end
+        table.insert(includedTags, tag)
+    end
+
+    local function refreshTagPanel()
+        ImguiHelpers.DestroyAllChildren(tagPanel)
+        local radios = {} --[[@as ExtuiRadioButton[] ]]
+
+        --- @param e ExtuiRadioButton
+        local function onChange(e)
+            if e.Active then
+                e.Active = false
+                removeTag(e.UserData.TagName)
+            else
+                e.Active = true
+                addTag(e.UserData.TagName)
+            end
+
+            updateFilteredCandiates()
+        end
+
+        if not next(tagCnts) then
+            local t = tagPanel:AddText("No tags found") --[[@as ExtuiText]]
+            t.Font = "Tiny"
+            t:SetColor("Text", {0.5,0.5,0.5,1})
+            return
+        end
+
+        local sameLine = false
+        for tagName, cnt in pairs(tagCnts) do
+            local radio = tagPanel:AddRadioButton(tagName) --[[@as ExtuiRadioButton]]
+            radio.Active = false
+            radio.SameLine = sameLine
+            sameLine = not sameLine
+            subText(tagPanel, "(" .. cnt .. ")")
+            radio.UserData = {
+                TagName = tagName
+            }
+            radio.OnChange = onChange
+            table.insert(radios, radio)
+        end
+
+    end
+
+    local tagSub = EntityStore:SubscribeToFilterChange(function ()
+        includedTags = {}
+        updateCnts()
+        refreshTagPanel()
+    end)
+    refreshTagPanel()
+
+    self.CollapseFilterPanel = function()
+        groupSub:Unsubscribe()
+        tagSub:Unsubscribe()
+        self.CollapseFilterPanel = function () end
+    end
 end

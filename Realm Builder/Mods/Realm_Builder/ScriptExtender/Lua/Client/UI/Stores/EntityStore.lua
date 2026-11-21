@@ -6,15 +6,54 @@ local DisplayNameToGuid = {}
 local sceneryMap = {}
 local cachedToRestore = {}
 
+--- @class FilterEditInfo
+--- @field RemovedTags string[]
+
+--- @type table<GUIDSTRING, FilterEditInfo> 
+local toUpdateForFilterCache = {}
+local filterDirty = false
+
+--- @type table<string, table<GUIDSTRING, boolean>>
+local tagMap = {}
+--- @type table<string, table<GUIDSTRING, boolean>>
+local groupMap = {}
+
+--- @type table<string, integer>
+local tagCount = {}
+
+--- @type table<string, integer>
+local groupCount = {}
+
 local entityNameBlacklist = {
     ["Camera"] = true,
 }
+
+
+--- @param t table
+--- @param v any
+--- @return boolean
+local function uniqueInsert(t, v)
+    if not table.find(t, v) then
+        table.insert(t, v)
+        return true
+    end
+    return false
+end
+
+--- @param fns fun()[]?
+local function callFns(fns)
+    if fns then
+        for _, fn in ipairs(fns) do
+            fn()
+        end
+    end
+end
 
 --- @class EntityData
 --- @field Guid string
 --- @field DisplayName string
 --- @field TemplateId string -- name_uuid
---- @field TemplateType 'item'|'character'|'scenery'
+--- @field TemplateType 'item'|'character'|'scenery'|string
 --- @field Tags string[]
 --- @field Group string
 --- @field Note string
@@ -50,11 +89,6 @@ local entityNameBlacklist = {
 --- @field GetExportCopy fun(self:EntityStore, guids:GUIDSTRING[]):table<GUIDSTRING, EntityData>
 --- @field GetAllStored fun(self:EntityStore):table<string, EntityData>
 --- @field CountGroupAndTag fun(self:EntityStore): (table<string, number>, table<string, number>)
---- @field Filter fun(self:EntityStore, fn:fun(guid:string, data:EntityData):boolean):table<string, EntityData>
---- @field FilterByTag fun(self:EntityStore, tag:string):table<string, EntityData>
---- @field FilterByTags fun(self:EntityStore, tags:string[]):table<string, EntityData>
---- @field FilterByGroup fun(self:EntityStore, group:string):table<string, EntityData>
---- @field SearchByNote fun(self:EntityStore, keyword:string):table<string, EntityData>
 --- @field GetDisplayNameFromGuid fun(self:EntityStore, guid:string):string|nil
 --- @field GetGuidFromDisplayName fun(self:EntityStore, displayName:string?):string
 --- @field RegisterDisplayName fun(self:EntityStore, displayName:string, guid?:string, discardName?:string):string?
@@ -62,7 +96,8 @@ local entityNameBlacklist = {
 --- @field GetAllDisplayNames fun(self:EntityStore):string[]
 EntityStore = {
     Tree = TreeTable.new(),
-    BindSubscriptions = {}
+    BindSubscriptions = {},
+    FilterChangeSubscriptions = {}
 }
 
 setmetatable(EntityStore, {
@@ -104,7 +139,6 @@ function EntityStore:SetupServerListeners()
         end
         --Debug(string.format("Notified UI of %d new entities in %.2f ms", #list, (Ext.Timer.MonotonicTime() - now)))
     end)
-
 
     NetChannel.Entities.Deleted:SetHandler(function (data)
         if #data == 0 then
@@ -191,6 +225,13 @@ function EntityStore:AddEntity(guid, data)
 
     EntityDatas[guid] = data
 
+    if data.TemplateType then
+        data.Tags = data.Tags or {}
+        if not table.find(data.Tags, data.TemplateType) then
+            table.insert(data.Tags, data.TemplateType)
+        end
+    end
+
     if data.IsScenery then
         data.Icon = RB_ICONS.Scenery
     end
@@ -205,9 +246,9 @@ function EntityStore:AddEntity(guid, data)
         end
     end
 
-    if not EntityDatas[guid].Tags then
-        EntityDatas[guid].Tags = {}
-    end
+    self:BuildFilterCacheForGuid(guid)
+    filterDirty = true
+    callFns(self.FilterChangeSubscriptions)
 end
 
 function EntityStore:RemoveEntity(guid)
@@ -293,67 +334,6 @@ end
 function EntityStore:GetEntity(guid)
     return Ext.Entity.Get(guid)
 end
-
-function EntityStore:CountGroupAndTag()
-    local groupCnt = {}
-    local tagsCnt = {}
-    for _, data in pairs(EntityDatas) do
-        if data.Group and data.Group ~= "" then
-            groupCnt[data.Group] = (groupCnt[data.Group] or 0) + 1
-        end
-        if data.Tags then
-            for _, tag in pairs(data.Tags) do
-                tagsCnt[tag] = (tagsCnt[tag] or 0) + 1
-            end
-        end
-    end
-    return groupCnt, tagsCnt
-end
-
----@param fn fun(guid:string, data:EntityData):boolean
----@return table<string, EntityData>
-function EntityStore:Filter(fn)
-    local results = {}
-    for guid, data in pairs(EntityDatas) do
-        if fn(guid, data) then
-            results[guid] = data
-        end
-    end
-    return results
-end
-
-function EntityStore:FilterByTag(tag)
-    return self:Filter(function(guid, data)
-        return data.Tags and table.find(data.Tags, tag)
-    end)
-end
-
-function EntityStore:FilterByTags(tags)
-    return self:Filter(function(guid, data)
-        if not data.Tags then
-            return false
-        end
-        for _, tag in pairs(tags) do
-            if not table.find(data.Tags, tag) then
-                return false
-            end
-        end
-        return true
-    end)
-end
-
-function EntityStore:FilterByGroup(group)
-    return self:Filter(function(guid, data)
-        return data.Group == group
-    end)
-end
-
-function EntityStore:SearchByNote(keyword)
-    return self:Filter(function(guid, data)
-        return data.Note and string.find(string.lower(data.Note), string.lower(keyword), 1, true) ~= nil
-    end)
-end
-
 
 ---@param displayName string
 ---@param guid GUIDSTRING
@@ -560,3 +540,205 @@ function EntityStore:UploadVisualPresets()
 end
 
 EntityStore:SetupServerListeners()
+
+--#region Filter
+
+function EntityStore:BuildFilterCache()
+    for guid, info in pairs(toUpdateForFilterCache) do
+        local data = EntityDatas[guid]
+        if data then
+            for _, tag in ipairs(data.Tags or {}) do
+                tagMap[tag] = tagMap[tag] or {}
+                tagMap[tag][guid] = true
+            end
+            if data.Group and data.Group ~= "" then
+                groupMap[data.Group] = groupMap[data.Group] or {}
+                groupMap[data.Group][guid] = true
+            end
+            for _, tag in ipairs(info.RemovedTags or {}) do
+                if tagMap[tag] then
+                    tagMap[tag][guid] = nil
+                end
+            end
+            if info.LastGroup and info.LastGroup ~= "" and groupMap[info.LastGroup] then
+                groupMap[info.LastGroup][guid] = nil
+            end
+        end
+    end
+
+    for tag, guids in pairs(tagMap) do
+        if not next(guids) then
+            tagMap[tag] = nil
+        end
+    end
+
+    for group, guids in pairs(groupMap) do
+        if not next(guids) then
+            groupMap[group] = nil
+        end
+    end
+
+    toUpdateForFilterCache = {}
+    filterDirty = false
+end
+
+function EntityStore:BuildFilterCacheForGuid(guid)
+    local data = EntityDatas[guid]
+    if not data then
+        return
+    end
+
+    for _, tag in ipairs(data.Tags or {}) do
+        tagMap[tag] = tagMap[tag] or {}
+        tagMap[tag][guid] = true
+    end
+    if data.Group and data.Group ~= "" then
+        groupMap[data.Group] = groupMap[data.Group] or {}
+        groupMap[data.Group][guid] = true
+    end
+end
+
+function EntityStore:CountTagAndGroup()
+    if filterDirty then
+        self:BuildFilterCache()
+    else
+        return tagCount, groupCount
+    end
+
+    --- @type table<string, integer>
+    tagCount = {}
+    groupCount = {}
+    for tag, guids in pairs(tagMap) do
+        tagCount[tag] = RBTableUtils.CountMap(guids)
+    end
+
+    for group, guids in pairs(groupMap) do
+        groupCount[group] = RBTableUtils.CountMap(guids)
+    end
+
+    return tagCount, groupCount
+end
+
+function EntityStore:AddTagToEntity(guid, tagName)
+    if not EntityDatas[guid] then return end
+    EntityDatas[guid].Tags = EntityDatas[guid].Tags or {}
+    if uniqueInsert(EntityDatas[guid].Tags, tagName) then
+        toUpdateForFilterCache[guid] = toUpdateForFilterCache[guid] or {}
+        filterDirty = true
+        callFns(self.FilterChangeSubscriptions)
+    end
+end
+
+function EntityStore:RemoveTagFromEntity(guid, tagName)
+    if EntityDatas[guid] and EntityDatas[guid].Tags then
+        for i, tag in ipairs(EntityDatas[guid].Tags) do
+            if tag == tagName then
+                table.remove(EntityDatas[guid].Tags, i)
+                toUpdateForFilterCache[guid] = toUpdateForFilterCache[guid] or {}
+                toUpdateForFilterCache[guid].RemovedTags = toUpdateForFilterCache[guid].RemovedTags or {}
+                uniqueInsert(toUpdateForFilterCache[guid].RemovedTags, tagName)
+                filterDirty = true
+                callFns(self.FilterChangeSubscriptions)
+                break
+            end
+        end
+    end
+end
+
+function EntityStore:ToggleTagFromEntity(guid, tagName)
+    if tagMap[tagName] and tagMap[tagName][guid] then
+        self:RemoveTagFromEntity(guid, tagName)
+    else
+        self:AddTagToEntity(guid, tagName)
+    end
+end
+
+function EntityStore:SetGroup(guid, groupName)
+    if EntityDatas[guid] then
+        local oldGroup = EntityDatas[guid].Group
+        EntityDatas[guid].Group = groupName
+        
+        groupMap[oldGroup] = groupMap[oldGroup] or {}
+        groupMap[groupName] = groupMap[groupName] or {}
+        groupMap[oldGroup][guid] = nil
+        groupMap[groupName][guid] = true
+        
+        filterDirty = true
+        callFns(self.FilterChangeSubscriptions)
+    end
+end
+
+function EntityStore:SetNote(guid, note)
+    if EntityDatas[guid] then
+        EntityDatas[guid].Note = note
+    end
+end
+
+--- @param fn fun()
+--- @return RBSubscription
+function EntityStore:SubscribeToFilterChange(fn)
+    local sub = {
+        Unsubscribe = function()
+            for i, f in ipairs(self.FilterChangeSubscriptions) do
+                if f == fn then
+                    table.remove(self.FilterChangeSubscriptions, i)
+                    break
+                end
+            end
+        end,
+        ID = {}
+    }
+
+    table.insert(self.FilterChangeSubscriptions, fn)
+
+    return sub
+end
+
+--- @param tags string[]?
+--- @param group string?
+--- @param note string?
+--- @return table<GUIDSTRING, boolean>
+function EntityStore:Filter(tags, group, note)
+    local candiates = {}
+
+    Debug("Filtering with tags:", tags, "group:", group, "note:", note)
+
+    if (not tags or #tags == 0) and (not group or group == "") and (not note or note == "") then
+        for guid in pairs(EntityDatas) do
+            candiates[guid] = true
+        end
+        return candiates
+    end
+
+    if group and group ~= "" and groupMap[group] then
+        for guid in pairs(groupMap[group]) do
+            candiates[guid] = true
+        end
+    else
+        for guid in pairs(EntityDatas) do
+            candiates[guid] = true
+        end
+    end
+
+    for _, tag in ipairs(tags or {}) do
+        if not tagMap[tag] then
+            return {}
+        end
+        for guid in pairs(candiates) do
+            if not tagMap[tag][guid] then
+                candiates[guid] = nil
+            end
+        end
+    end
+
+    for guid in pairs(candiates) do
+        local data = EntityDatas[guid]
+        if note and note ~= "" and data.Note and not string.find(data.Note, note) then
+            candiates[guid] = nil
+        end
+    end
+
+    return candiates
+end
+
+--#endregion

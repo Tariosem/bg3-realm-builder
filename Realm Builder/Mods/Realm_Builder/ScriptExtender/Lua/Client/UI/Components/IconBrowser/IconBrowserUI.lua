@@ -96,7 +96,7 @@ function IconBrowser:Render()
 end
 
 function IconBrowser:SetupInputSubs()
-    --- @param e EclLuaKeyInputEvent
+    --- @param e EclLuaKeyInputEventParams
     local pageKeyHandle = function(e)
         if not self.isValid then return UNSUBSCRIBE_SYMBOL end
 

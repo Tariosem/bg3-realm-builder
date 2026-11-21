@@ -143,7 +143,7 @@ function SceneMenu:Render()
         end
     end
 
-    local collapsingTable = ImguiElements.AddCollapsingTable(self.panel, nil, GetLoca("Scenes"), { SideBarWidth = 100 * SCALE_FACTOR, MainAreaTitleAlign = 0.45})
+    local collapsingTable = ImguiElements.AddCollapsingTable(self.panel, nil, GetLoca("Scenes"), { SideBarWidth = 400 * SCALE_FACTOR, MainAreaTitleAlign = 0.45})
     self.previewWindow = collapsingTable.MainArea
     self.collapsingTable = collapsingTable
 

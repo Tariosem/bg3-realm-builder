@@ -1,12 +1,12 @@
 --- @class InputEvents
---- @field SubscribeKeyInput fun(key:EclLuaKeyInputEvent?, callback:fun(e:EclLuaKeyInputEvent):any):RBSubscription
---- @field SubscribeMouseInput fun(key:EclLuaMouseButtonEvent?, callback:fun(e:EclLuaMouseButtonEvent):any):RBSubscription
---- @field SubscribeMouseWheel fun(key:EclLuaMouseWheelEvent?, callback:fun(e:EclLuaMouseWheelEvent):any):RBSubscription
+--- @field SubscribeKeyInput fun(key:EclLuaKeyInputEventParams?, callback:fun(e:EclLuaKeyInputEventParams):any):RBSubscription
+--- @field SubscribeMouseInput fun(key:EclLuaMouseButtonEventParams?, callback:fun(e:EclLuaMouseButtonEventParams):any):RBSubscription
+--- @field SubscribeMouseWheel fun(key:EclLuaMouseWheelEventParams?, callback:fun(e:EclLuaMouseWheelEventParams):any):RBSubscription
 --- @field SubscribeKeyAndMouse fun(callback:fun(e:SimplifiedInputEvent):any, filterKey:Keybinding?):RBSubscription
 InputEvents = InputEvents or {}
 
----@param key EclLuaKeyInputEvent?
----@param callback fun(e:EclLuaKeyInputEvent): any
+---@param key EclLuaKeyInputEventParams?
+---@param callback fun(e:EclLuaKeyInputEventParams): any
 ---@return RBSubscription
 function InputEvents.SubscribeKeyInput(key, callback)
     key = key or {}
@@ -22,7 +22,7 @@ function InputEvents.SubscribeKeyInput(key, callback)
         end
     end
 
-    --- @param e EclLuaKeyInputEvent
+    --- @param e EclLuaKeyInputEventParams
     id = Ext.Events.KeyInput:Subscribe(function(e)
         if unsubscribed then
             return
@@ -47,8 +47,8 @@ function InputEvents.SubscribeKeyInput(key, callback)
     return sub
 end
 
----@param key EclLuaMouseButtonEvent?
----@param callback fun(e:EclLuaMouseButtonEvent): any
+---@param key EclLuaMouseButtonEventParams?
+---@param callback fun(e:EclLuaMouseButtonEventParams): any
 ---@return RBSubscription
 function InputEvents.SubscribeMouseInput(key, callback)
     key = key or {}
@@ -64,7 +64,7 @@ function InputEvents.SubscribeMouseInput(key, callback)
         end
     end
 
-    --- @param e EclLuaMouseButtonEvent
+    --- @param e EclLuaMouseButtonEventParams
     id = Ext.Events.MouseButtonInput:Subscribe(function(e)
         if unsubscribed then
             return
@@ -87,8 +87,8 @@ function InputEvents.SubscribeMouseInput(key, callback)
 
 end
 
----@param key EclLuaMouseWheelEvent?
----@param callback fun(e:EclLuaMouseWheelEvent): any
+---@param key EclLuaMouseWheelEventParams?
+---@param callback fun(e:EclLuaMouseWheelEventParams): any
 ---@return RBSubscription
 function InputEvents.SubscribeMouseWheel(key, callback)
     key = key or {}
@@ -103,7 +103,7 @@ function InputEvents.SubscribeMouseWheel(key, callback)
         end
     end
 
-    --- @param e EclLuaMouseWheelEvent
+    --- @param e EclLuaMouseWheelEventParams
     id = Ext.Events.MouseWheelInput:Subscribe(function(e)
         if unsubscribed then return end
 
@@ -174,7 +174,7 @@ function InputEvents.SubscribeKeyAndMouse(callback, filterKey)
         end
     end
 
-    --- @param e EclLuaKeyInputEvent
+    --- @param e EclLuaKeyInputEventParams
     subs.KeyInput = Ext.Events.KeyInput:Subscribe(function(e)
         local modifs = RBUtils.LightCToArray(e.Modifiers) --[[@as SimplifiedModfier[] ]]
         excludeModfiers(modifs)
@@ -197,7 +197,7 @@ function InputEvents.SubscribeKeyAndMouse(callback, filterKey)
         end
     end)
 
-    --- @param e EclLuaMouseButtonEvent
+    --- @param e EclLuaMouseButtonEventParams
     subs.MouseButtonInput = Ext.Events.MouseButtonInput:Subscribe(function(e)
         local event = {
             Event = e.Pressed and "KeyDown" or "KeyUp",

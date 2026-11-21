@@ -24,6 +24,7 @@
 --- @field SetUpLeaf fun(self:TreeList, selectable:ExtuiSelectable, key:any, item:any)
 --- @field SetUpTree fun(self:TreeList, tree:ExtuiSelectable, key:any, item:any)
 --- @field FilterFunc fun(self:TreeList, key:any, keyword:string):boolean
+--- @field RefreshSearch fun(self:TreeList)
 --- @field ClearSelection fun(self:TreeList)
 --- @field ClearList fun(self:TreeList)
 --- @field SelectLogic fun(self:TreeList, key:any, parent:any)
@@ -161,7 +162,7 @@ function TreeList:RenderTopBar()
     StyleHelpers.ApplyBorderlessImageButtonStyle(openSettingsBtn)]]
     --local alignedTable = ImguiElements.AddAlignedTable(self.panel)
     
-
+    self.RefreshSearch = searchInput.OnChange
 end
 
 --- return true to show the item
@@ -174,13 +175,12 @@ function TreeList:Hide(keyword)
         node.Visible = false
     end
 
-    if keyword == nil or keyword == "" then
-        self:IterativeShow(TreeTable.GetRootKey())
-        return
-    end
-
-    local lowerKeyword = string.lower(keyword)
+    local lowerKeyword = string.lower(keyword or "")
     for key, node in pairs(self.nodeRefs) do
+        if key == TreeTable.GetRootKey() then
+            node.Visible = true
+            goto continue
+        end
         if self:FilterFunc(key, lowerKeyword) then
             node.Visible = true
             local path = self.tree:GetPath(key)
@@ -189,6 +189,7 @@ function TreeList:Hide(keyword)
             end
         else
         end
+        ::continue::
     end
 end
 

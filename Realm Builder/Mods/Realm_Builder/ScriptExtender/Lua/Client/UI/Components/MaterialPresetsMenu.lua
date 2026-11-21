@@ -102,7 +102,7 @@ end
 ---@param notRenderImport boolean?
 ---@param onExportComplete function?
 function MaterialPresetsMenu:SetupWorkspace(parent, ccaModPack, notRenderImport, onExportComplete)
-    local infoTab = ImguiElements.AddCollapsingTable(parent, nil, nil, { SideBarWidth = 400 * SCALE_FACTOR })
+    local infoTab = ImguiElements.AddCollapsingTable(parent, nil, nil, { SideBarWidth = 800 * SCALE_FACTOR })
 
     onExportComplete = onExportComplete or function() end
 

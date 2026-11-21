@@ -5,6 +5,7 @@
 --- @field entityMenu OutlinerMenu
 --- @field sceneMenu SceneMenu
 --- @field styleMenu StyleMenu
+--- @field browserMenu PieMenu
 --- @field browsers table<string, IconBrowser<T>>
 --- @field panel ExtuiWindowBase
 --- @field tabBar ExtuiTabBar
@@ -40,11 +41,23 @@ function RealmBuilderMainMenu:RegisterEvents()
             self.transformBar:Toggle()
         end
     end)
-
+    
     meMod:RegisterEvent("OpenBrowserMenu", function(e)
-        if e.Event ~= "KeyDown" then return end
-        if self.browserMenu then
-            self.browserMenu.Open = not self.browserMenu.Open
+        if e.Repeat then return end
+        local pieMenu = self.browserMenu
+        if pieMenu:IsPicking() then
+            pieMenu:End()
+        elseif e.Event == "KeyDown" then
+            pieMenu:Start()
+        end
+    end)
+
+    InputEvents.SubscribeKeyInput({}, function(e)
+        if not e.Event ~= "KeyUp" then return end
+        local pieMenu = self.browserMenu
+        if not pieMenu:IsPicking() then return end
+        if e.Key == meMod:GetKeyByEvent("OpenBrowserMenu").Key then
+            pieMenu:End()
         end
     end)
     
@@ -98,51 +111,50 @@ function RealmBuilderMainMenu:RegisterEvents()
     end)
 end
 
+local pieMenu = Ext.Require("Client/UI/Elements/Custom/PieMenu.lua").new("Browsers") --[[@as PieMenu]]
 function RealmBuilderMainMenu:RenderBrowserMenu()
+    
     local function ToggleBrowser(targetKey)
-        local targetBrowser = self.browsers[targetKey]
-
+       local targetBrowser = self.browsers[targetKey]
         for key, browser in pairs(self.browsers) do
             if key ~= targetKey and browser and browser.panel and browser.panel.Open then
                 browser:Close()
             end
         end
-        targetBrowser:Toggle()
-        
+        targetBrowser:Toggle()  
     end
 
-    local browserMenu = WindowManager.RegisterWindow("generic", "Browser Menu")
-    browserMenu.Closeable = true
-    browserMenu:SetSize({ 300 * SCALE_FACTOR, 600 * SCALE_FACTOR })
 
     local allAvailableBrowsers = {
-        {Key = "item", Label = "Item"},
-        {Key = "effect", Label = "Effect"},
-        {Key = "visual", Label = "Visual"},
-        {Key = "character", Label = "Character"},
-        {Key = "scenery", Label = "Scenery"},
-        {Key = "prefab", Label = "Prefab"},
+        {Key = "item", Label = "Item", icon = RB_ICONS.Box},
+        {Key = "effect", Label = "Effect", icon = RB_ICONS.Mask},
+        {Key = "visual", Label = "Visual", icon = RB_ICONS.Bounding_Box},
+        {Key = "character", Label = "Character", icon = RB_ICONS.Character_Standing},
+        {Key = "scenery", Label = "Scenery", icon = RB_ICONS.Scenery},
+        {Key = "prefab", Label = "Prefab", icon = RB_ICONS.Collection},
         --{Key = "construction", Label = "Tile Construction"},
-        {Key = "CCAV", Label = "Character Creation Appearance Visuals"},
+        {Key = "CCAV", Label = "Character Creation", icon = RB_ICONS.Character},
     }
-    
-    table.sort(allAvailableBrowsers, function(a,b) return a.Label < b.Label end)
 
     self.browserBtns = {}
+    --- @type PieMenuOption[]
+    local pies = {}
     for _, browser in pairs(allAvailableBrowsers) do
-        local btn = browserMenu:AddButton(GetLoca(browser.Label))
-        btn.OnClick = function()
+        --- @type PieMenuOption
+        local pie = {}
+        pie.Text = GetLoca(browser.Label)
+        pie.Icon = browser.icon
+        pie.Callback = function()
             ToggleBrowser(browser.Key)
         end
-        if not self.browsers[browser.Key] then
-            btn.Visible = false
+        if self.browsers[browser.Key] then
+            table.insert(pies, pie)
         end
-        self.browserBtns[browser.Key] = btn
     end
+    pieMenu:AddOptions(pies)
     allAvailableBrowsers = nil
 
-    self.browserMenu = browserMenu
-    browserMenu.Open = false
+    self.browserMenu = pieMenu
 end
 
 function RealmBuilderMainMenu:Render()
