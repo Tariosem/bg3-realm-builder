@@ -337,6 +337,14 @@ function VisualTab:Render(retryCnt)
     self.isVisible = true
 
     local entity = self:GetEntity(self.guid) --[[@as EntityHandle]]
+    if not entity then
+        local rerenderButton = self.panel:AddButton(GetLoca("Try to reload Visual Tab"))
+        self.panel:AddText(GetLoca("Visual Tab cannot load because the entity is not available."))
+        rerenderButton.OnClick = function()
+            self:Refresh()
+        end
+        return
+    end
 
     local hasEffect = entity.Effect and true or false
     local hasVisual = entity.Visual and entity.Visual.Visual and true or false
@@ -403,7 +411,7 @@ function VisualTab:Render(retryCnt)
         local alignedTab = ImguiElements.AddAlignedTable(appearanceHeader)
         for _, fieldName in ipairs(fieldOrder) do
             local colorId = cca[fieldName]
-            local colorRes = Ext.StaticData.Get(colorId, fieldResTypes[fieldName])
+            local colorRes = Ext.StaticData.Get(colorId, fieldResTypes[fieldName]) --[[@as ResourceCharacterCreationColor]]
 
             MaterialPresetsMenu:RenderPresetColorBox(colorRes, alignedTab:AddNewLine(fields[fieldName]))
         end

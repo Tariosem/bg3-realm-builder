@@ -255,6 +255,29 @@ function EntityStore:RemoveEntity(guid)
     cachedToRestore[guid] = self:GetStoredData(guid)
     self.Tree:Remove(guid)
     self:RemoveDisplayName(EntityDatas[guid] and EntityDatas[guid].DisplayName)
+
+    for tagName, map in pairs(tagMap) do
+        if map[guid] then
+            map[guid] = nil
+            tagCount[tagName] = (tagCount[tagName] or 1) - 1
+            if tagCount[tagName] <= 0 then
+                tagCount[tagName] = nil
+            end
+        end
+    end
+
+    for groupName, map in pairs(groupMap) do
+        if map[guid] then
+            map[guid] = nil
+            groupCount[groupName] = (groupCount[groupName] or 1) - 1
+            if groupCount[groupName] <= 0 then
+                groupCount[groupName] = nil
+            end
+        end
+    end
+
+    callFns(self.FilterChangeSubscriptions)
+
     EntityDatas[guid] = nil
 end
 
@@ -654,15 +677,22 @@ function EntityStore:ToggleTagFromEntity(guid, tagName)
 end
 
 function EntityStore:SetGroup(guid, groupName)
+    if groupName == "" then
+        groupName = nil
+    end
     if EntityDatas[guid] then
         local oldGroup = EntityDatas[guid].Group
         EntityDatas[guid].Group = groupName
         
-        groupMap[oldGroup] = groupMap[oldGroup] or {}
-        groupMap[groupName] = groupMap[groupName] or {}
-        groupMap[oldGroup][guid] = nil
-        groupMap[groupName][guid] = true
-        
+        if oldGroup then
+            groupMap[oldGroup] = groupMap[oldGroup] or {}
+            groupMap[oldGroup][guid] = nil
+        end
+        if groupName then 
+            groupMap[groupName] = groupMap[groupName] or {}
+            groupMap[groupName][guid] = true
+        end
+
         filterDirty = true
         callFns(self.FilterChangeSubscriptions)
     end
@@ -700,8 +730,6 @@ end
 --- @return table<GUIDSTRING, boolean>
 function EntityStore:Filter(tags, group, note)
     local candiates = {}
-
-    Debug("Filtering with tags:", tags, "group:", group, "note:", note)
 
     if (not tags or #tags == 0) and (not group or group == "") and (not note or note == "") then
         for guid in pairs(EntityDatas) do

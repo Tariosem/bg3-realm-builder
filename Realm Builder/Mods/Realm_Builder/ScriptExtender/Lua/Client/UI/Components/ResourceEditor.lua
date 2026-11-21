@@ -318,7 +318,24 @@ function ResourceEditor:RenderEditor(parent, label, objGetter, objSetter)
                 local texPop = nil
                 input.OnRightClick = function ()
                     if not texPop then
-                        texPop = ImguiElements.AddTexturePopup(parent, getter, setter)
+                        texPop = ImguiElements.AddFolderExplorer(parent, {
+                            root = TextureResourceManager.CachedTrie,
+                            resType = "Texture",
+                            pathValidator = function (pathParts)
+                                return TextureResourceManager:ValidateTextureResourcePath(pathParts)
+                            end,
+                            setter = function (path)
+                                setter(path)
+                                input.Text = path
+                            end,
+                            getter = function ()
+                                return getter()
+                            end,
+                            onClick = function (path)
+                                setter(path)
+                                input.Text = path
+                            end
+                        })
                     end
                     texPop:Open()
                 end

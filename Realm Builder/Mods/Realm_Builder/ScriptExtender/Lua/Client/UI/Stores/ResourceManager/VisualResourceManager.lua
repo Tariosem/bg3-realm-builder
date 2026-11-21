@@ -1,5 +1,9 @@
 --- @class VisualResourceManager : ManagerBase<RB_Visual>
+--- @field VisualResources table<GUIDSTRING, RB_Visual>
+--- @field VisualResourcesReverse table<string, GUIDSTRING>
+--- @field CachedTrie FolderTrieNode
 --- @field PopulateAllVisualResources fun(self):number, number -- returns count, time taken
+--- @field ValidateVisualResourcePath fun(self, pathParts:string[]):string[]
 --- @field new fun():VisualResourceManager
 VisualResourceManager = _Class("VisualResourceManager", ManagerBase)
 
@@ -177,21 +181,40 @@ end
 --- @field Path string
 
 function VisualResourceManager:PopulateAllVisualResources()
+    self.CachedTrie = {}
     local visualResources = Ext.Resource.GetAll("Visual")
     local now = Ext.Timer.MonotonicTime()
     --RBPrintPurple("[Realm Builder] Populating Visual Resources...")
     local uuid_blacklist = RESOUCE_UUID_BLACKLIST or {}
-    for _, resId in pairs(visualResources) do
-        if uuid_blacklist[resId] then goto continue end
+    for _, id in pairs(visualResources) do
+        if uuid_blacklist[id] then goto continue end
 
-        local res = Ext.Resource.Get(resId, "Visual") --[[@as ResourceVisualResource]]
+        local res = Ext.Resource.Get(id, "Visual") --[[@as ResourceVisualResource]]
         local fileName = RBStringUtils.GetLastPath(res.SourceFile)
         local path = RBStringUtils.GetPathAfterData(res.SourceFile)
         self.Data[res.Guid] = {
             SourceFile = fileName,
-            Uuid = resId,
+            Uuid = id,
             Path = path,
         }
+
+        local s = RBStringUtils.GetPathAfterData(res.SourceFile or "")
+        local paths = RBStringUtils.SplitByString(s, "/")
+
+        local trieNode = self.CachedTrie
+        local pathCnt = #paths
+        for i=1, pathCnt - 1 do
+            local subFolderName = paths[i]
+            trieNode.Children = trieNode.Children or {}
+            trieNode.Children[subFolderName] = trieNode.Children[subFolderName] or {}
+            trieNode = trieNode.Children[subFolderName]
+
+            if i == pathCnt - 1 then
+                trieNode.Resources = trieNode.Resources or {}
+                trieNode.Resources[id] = true
+            end
+        end
+
     
         ::continue::
     end
@@ -202,6 +225,20 @@ function VisualResourceManager:PopulateAllVisualResources()
 
     self.populated = true
     return #visualResources, elapsed
+end
+
+function VisualResourceManager:ValidateVisualResourcePath(pathParts)
+    local trieNode = self.CachedTrie
+    local validPath = {}
+    for _, part in ipairs(pathParts) do
+        if trieNode.Children and trieNode.Children[part] then
+            table.insert(validPath, part)
+            trieNode = trieNode.Children[part]
+        else
+            break
+        end
+    end
+    return validPath
 end
 
 

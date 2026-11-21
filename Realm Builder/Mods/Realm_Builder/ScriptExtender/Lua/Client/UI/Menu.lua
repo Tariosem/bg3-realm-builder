@@ -250,11 +250,7 @@ function RealmBuilderMainMenu:Render()
         printError("Tile Construction")
 
         ok, err = xpcall(function ()
-            local visualBrowser = RootTemplateBrowser.new(RB_GLOBALS.VisualManager, "Visual - Browser")
-
-        visualBrowser.selectedFields = { ["SourceFile"] = true }
-        visualBrowser.iconTooltipName = "SourceFile"
-        visualBrowser.tooltipNameOptions = { "SourceFile", "Uuid"}
+            local visualBrowser = VisualBrowser.new(RB_GLOBALS.VisualManager, "Visual - Browser")
 
             self.browsers.visual = visualBrowser
             self.browsers.visual:CreateCachedSort("SourceFile")    

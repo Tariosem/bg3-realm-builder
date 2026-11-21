@@ -486,12 +486,37 @@ function MaterialTab:RenderTextProperty(node, propertyName, propertyValue, prope
             return
         end
 
-        local editSourceFilePopup = ImguiElements.AddTexturePopup(node, function()
-            return self:GetParameter(propertyName)
-        end, function(newValue)
-            self:SetParameter(propertyName, newValue, propertyType)
-            textBox.Text = newValue
-        end)
+        local editSourceFilePopup = ImguiElements.AddFolderExplorer(node, {
+            resType = "Texture",
+            root = TextureResourceManager.CachedTrie,
+            pathValidator = function (pathParts)
+                return TextureResourceManager:ValidateTextureResourcePath(pathParts)
+            end,
+            getter = function()
+                return self:GetParameter(propertyName) --[[@as FixedString]]
+            end,
+            setter = function(newValue)
+                self:SetParameter(propertyName, newValue, propertyType)
+                textBox.Text = newValue
+            end,
+            onClick = function (guid, parent)
+                self:SetParameter(propertyName, guid, propertyType)
+                textBox.Text = guid
+            end,
+            onRightClick = function (guid, parent)
+                local res = Ext.Resource.Get(guid, "Texture") --[[@as ResourceTextureResource]]
+                local detailPopup = parent:AddPopup("##TextureDetailsPopup" .. guid)
+                local stringified = {}
+                for field, value in pairs(res) do
+                    stringified[field] = tostring(value)
+                end
+                ImguiElements.AddReadOnlyAttrTable(detailPopup, stringified)
+                parent.OnRightClick = function ()
+                    detailPopup:Open()
+                end
+                detailPopup:Open()
+            end,
+        })
         editSourceFilePopup:Open()
         textBox.OnRightClick = function()
             editSourceFilePopup:Open()

@@ -19,6 +19,10 @@ local normalize = function (v)
     return {v[1] / len, v[2] / len}
 end
 
+local nearZero = function (a)
+    return math.abs(a) < EPSILON
+end
+
 --- @param a vec2
 --- @param b vec2
 --- @return number
@@ -69,8 +73,8 @@ end
 
 --- @param self PieMenu
 --- @return number
-local function getAngle(self)
-    local mousePos = getMousePos()
+local function getAngle(self, mousePos)
+    mousePos = mousePos or getMousePos()
     local diff = {mousePos[1] - self.startPos[1], mousePos[2] - self.startPos[2]}
     return -signedAngleBetween({1, 0}, normalize(diff)) -- clockwise 
 end
@@ -78,6 +82,12 @@ end
 --- @param self PieMenu
 --- @return integer
 local function getSelectedIndex(self)
+    local mousePos = getMousePos()
+
+    if nearZero(mousePos[1] - self.startPos[1]) and nearZero(mousePos[2] - self.startPos[2]) then
+        return -1
+    end
+
     local angle = getAngle(self)
     if angle < 0 then
         angle = angle + 2 * math.pi
@@ -151,13 +161,12 @@ local function startPicking(self)
 
     local button = WindowManager.GetGuiColor("Button") or ColorUtils.HexToRGBA("FF977541")
     local buttonHovered = WindowManager.GetGuiColor("ButtonHovered") or ColorUtils.HexToRGBA("FFFFA500")
-    buttonHovered[1] = 1
-    button[1] = 1
+    buttonHovered[4] = 1
+    button[4] = 1
 
     self.pickingTimer = Timer:EveryFrame(function ()
         if self.isPicking then
             local selectedIndex = getSelectedIndex(self)
-            if selectedIndex < 0 then return end
 
             for i, option in ipairs(self.options) do
                 local window = self.windows[i]
@@ -165,6 +174,7 @@ local function startPicking(self)
                     window.UserData.Animated = true
                     window.UserData.Animation = AnimateValue(90, self.startPos, calcWindowCenteredPosition(window.UserData.Pos, window.LastSize), 60, AnimationEasing.Linear,
                         function()
+                            window:SetStyle("Alpha", 1)
                         end,
                         function (value, eased)
                             window:SetStyle("Alpha", eased)

@@ -81,6 +81,7 @@ local function PopulateAllTemplates()
         if statsObj.RootTemplate == "" or RB_GLOBALS.ItemManager.Data[statsObj.RootTemplate] then goto continue end
 
         if statsObj and statsObj.RootTemplate and not RB_GLOBALS.ItemManager.Data[statsObj.RootTemplate] then
+            --- @diagnostic disable-next-line
             RB_GLOBALS.ItemManager.Data[statsObj.RootTemplate] = RB_GLOBALS.ItemManager:PopulateWeapon(statsObj, statsId)
             itemCnt = itemCnt + 1
         end
@@ -100,6 +101,7 @@ local function PopulateAllTemplates()
         if statsObj.RootTemplate == "" or itemManager.Data[statsObj.RootTemplate] then goto continue end
 
         if statsObj and statsObj.RootTemplate and not itemManager.Data[statsObj.RootTemplate] then
+            --- @diagnostic disable-next-line
             itemManager.Data[statsObj.RootTemplate] = itemManager:PopulateArmor(statsObj, statsId)
             itemCnt = itemCnt + 1
         end

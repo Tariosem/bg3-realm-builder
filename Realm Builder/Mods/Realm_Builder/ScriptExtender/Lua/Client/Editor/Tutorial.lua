@@ -332,17 +332,17 @@ local spawnTut = {
     {
         Name = "Open the browser menu",
         PivotOnMiddle = true,
-        Description = "Press [GeneralShortcuts:OpenBrowserMenu] to open the [COLOR:UI]Browser Menu[/COLOR].",
+        Description = "Hold [GeneralShortcuts:OpenBrowserMenu] to open the [COLOR:UI]Browser Menu[/COLOR].",
         Confirm = function ()
             local mainMenu = RB_GLOBALS.MainMenu
             local browserMenu = mainMenu and mainMenu.browserMenu
-            return browserMenu and browserMenu and browserMenu.Open
+            return browserMenu and browserMenu and browserMenu:IsPicking()
         end
     },
     {
         Name = "Open the browser",
         PivotOnMiddle = true,
-        Description = "Click the [COLOR:LIGHTBLUE]Item[/COLOR] button to open the Item browser and continue.",
+        Description = "Select the [COLOR:LIGHTBLUE]Item[/COLOR] button to open the Item browser and continue.",
         Confirm = function (self)
             local mainMenu = RB_GLOBALS.MainMenu
             local browsers = mainMenu and mainMenu.browsers
@@ -401,7 +401,7 @@ Learn more about the scene in the [COLOR:VIOLIET]Make Scene[/COLOR] tutorial.
 Where you can view and edit the selected item's properties.
 
 [COLOR:LIGHTGREEN]Monitor[/COLOR] tab allows you to view the item's properties, such as its position, rotation, scale, and guid.
-[COLOR:LIGHTGREEN]Filter[/COLOR] tab is currently not implemented, but you can still edit the item's icon's color.
+[COLOR:LIGHTGREEN]Filter[/COLOR] tab allows you to categorize items.
 [COLOR:LIGHTGREEN]Visual[/COLOR] tab allows you to view and edit the item's visual properties, such as its materials and effects.]]
     },
     {

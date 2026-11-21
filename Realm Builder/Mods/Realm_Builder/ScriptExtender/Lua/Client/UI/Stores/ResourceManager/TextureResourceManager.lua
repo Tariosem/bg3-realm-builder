@@ -1,17 +1,17 @@
 --- @class RB_TextureResource
 --- @field SourceFile string
 
---- @class TextureTrieNode
---- @field __children table<string, TextureTrieNode>
---- @field __resources table<GUIDSTRING, boolean>
+--- @class FolderTrieNode
+--- @field Children table<string, FolderTrieNode>
+--- @field Resources table<GUIDSTRING, boolean>
 
 --- @class TextureManager
 --- @field TextureResources table<GUIDSTRING, RB_TextureResource>
 --- @field TextureResourcesReverse table<string, GUIDSTRING>
---- @field CachedTextureTrie table<string, TextureTrieNode>
+--- @field CachedTrie FolderTrieNode
 TextureResourceManager = {
     TextureResources = {},
-    CachedTextureTrie = {},
+    CachedTrie = {},
 
     VirtualTextureResources = {},
     VirtualTextureResourcesReverse = {},
@@ -24,17 +24,17 @@ function TextureResourceManager:PopulateTextureResource(id)
     local s = RBStringUtils.GetPathAfterData(res.SourceFile or "")
     local paths = RBStringUtils.SplitByString(s, "/")
 
-    local trieNode = self.CachedTextureTrie
+    local trieNode = self.CachedTrie
     local pathCnt = #paths
     for i=1, pathCnt - 1 do
         local subFolderName = paths[i]
-        trieNode.__children = trieNode.__children or {}
-        trieNode.__children[subFolderName] = trieNode.__children[subFolderName] or {}
-        trieNode = trieNode.__children[subFolderName]
+        trieNode.Children = trieNode.Children or {}
+        trieNode.Children[subFolderName] = trieNode.Children[subFolderName] or {}
+        trieNode = trieNode.Children[subFolderName]
 
         if i == pathCnt - 1 then
-            trieNode.__resources = trieNode.__resources or {}
-            trieNode.__resources[id] = true
+            trieNode.Resources = trieNode.Resources or {}
+            trieNode.Resources[id] = true
         end
     end
 
@@ -46,12 +46,12 @@ end
 --- @param pathParts string[]
 --- @return string[]
 function TextureResourceManager:ValidateTextureResourcePath(pathParts)
-    local trieNode = self.CachedTextureTrie
+    local trieNode = self.CachedTrie
     local validPath = {}
     for _, part in ipairs(pathParts) do
-        if trieNode.__children and trieNode.__children[part] then
+        if trieNode.Children and trieNode.Children[part] then
             table.insert(validPath, part)
-            trieNode = trieNode.__children[part]
+            trieNode = trieNode.Children[part]
         else
             break
         end

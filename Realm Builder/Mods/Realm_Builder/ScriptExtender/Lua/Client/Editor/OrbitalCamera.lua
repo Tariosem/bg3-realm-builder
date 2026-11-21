@@ -21,7 +21,8 @@ local deepCopy = RBUtils.DeepCopy
 --- @field camera CameraProxy
 --- @field target Vec3
 --- @field distance number
---- @field rotateSpeed number
+--- @field rotateSpeedX number
+--- @field rotateSpeedY number
 --- @field zoomSpeed number
 --- @field moveSpeed number
 --- @field minDistance number
@@ -44,7 +45,8 @@ function OrbitalCamera.new(cam)
     o.phi = 0
     o.tilt = 0
 
-    o.rotateSpeed = 2.0
+    o.rotateSpeedX = 2
+    o.rotateSpeedY = 1.5
     o.zoomSpeed = 0.9
     o.moveSpeed = 10.0
 
@@ -80,6 +82,7 @@ function OrbitalCamera:SetCameraTransform(transform)
         local targetPos = self.target
         local rayOrigin = targetPos
         local dirVec = sub(transform.Translate, targetPos)
+        --- @diagnostic disable-next-line
         local rayDir = eml.Normalize(dirVec)
         local rayLength = self.distance or eml.Length(dirVec)
         local cullingRadius = self.collideCullingRadius or 0.5
@@ -149,8 +152,8 @@ local function calculateCameraTransform(target, distance, theta, phi, tilt)
 end
 
 function OrbitalCamera:Rotate(deltaX, deltaY)
-    self.theta = (self.theta or 0) + deltaX * self.rotateSpeed
-    self.phi = (self.phi or 0) + -deltaY * self.rotateSpeed
+    self.theta = (self.theta or 0) + deltaX * self.rotateSpeedX
+    self.phi = (self.phi or 0) + -deltaY * self.rotateSpeedY
 
     local newTransform = calculateCameraTransform(self.target, self.distance, self.theta, self.phi, self.tilt)
     self:SetCameraTransform(newTransform)
@@ -339,12 +342,21 @@ function OrbitalCamera:DisableControls()
     self.subs = {}
 end
 
+--- @class OrbitalCameraState
+--- @field target Vec3
+--- @field distance number
+--- @field theta number
+--- @field phi number
+--- @field tilt number
+
 --- @class OrbitalCameraUI
 --- @field controller OrbitalCamera
 --- @field Run fun(self: OrbitalCameraUI)
 --- @field Stop fun(self: OrbitalCameraUI)
 --- @field IsRunning fun(self: OrbitalCameraUI): boolean
 --- @field RenderConfigTable fun(self: OrbitalCameraUI, parent: ExtuiTreeParent):AlignedTable
+--- @field Serialize fun(self: OrbitalCameraUI): OrbitalCameraState?
+--- @field Unserialize fun(self: OrbitalCameraUI, data: OrbitalCameraState)
 OrbitalCameraUI = {}
 
 function OrbitalCameraUI.new(camProxy)
@@ -404,7 +416,8 @@ function OrbitalCameraUI:RenderConfigTable(parent)
     end
 
     local fields = {
-        {name = "Rotate Speed", var = "rotateSpeed", type = "number", minValue = 0.1, maxValue = 10, step = 0.1},
+        {name = "Rotate Speed X", var = "rotateSpeedX", type = "number", minValue = 0.1, maxValue = 10, step = 0.1},
+        {name = "Rotate Speed Y", var = "rotateSpeedY", type = "number", minValue = 0.1, maxValue = 10, step = 0.1},
         {name = "Zoom Ratio", var = "zoomSpeed", type = "number", minValue = 0.1, maxValue = 1, step = 0.01},
         {name = "Move Speed", var = "moveSpeed", type = "number", minValue = 0.1, maxValue = 20, step = 0.1},
         {name = "Min Distance", var = "minDistance", type = "number", minValue = 0.1, maxValue = 50, step = 0.1},
@@ -423,6 +436,27 @@ function OrbitalCameraUI:RenderConfigTable(parent)
     end
 
     return aT
+end
+
+function OrbitalCameraUI:Serialize()
+    local ct = self.controller
+    if not ct:IsActive() then return end
+    return {
+        target = deepCopy(ct.target),
+        distance = ct.distance,
+        theta = ct.theta,
+        phi = ct.phi,
+        tilt = ct.tilt
+    }
+end
+
+function OrbitalCameraUI:Unserialize(data)
+    local ct = self.controller
+    ct.target = deepCopy(data.target)
+    ct.distance = data.distance
+    ct.theta = data.theta
+    ct.phi = data.phi
+    ct.tilt = data.tilt
 end
 
 return OrbitalCameraUI

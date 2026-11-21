@@ -1,4 +1,4 @@
-local defaultTexturePath = ""
+local defaultPath = ""
 local renderFolder --[[@type fun(parent: ExtuiTreeParent, path: string[], setter:fun(newValue: FixedString), pathUpdater:fun(newPath: string[])): table<string, ExtuiGroup[]>]]
 
 --- @param parent ExtuiTreeParent
@@ -42,14 +42,15 @@ end
 
 
 --- @param parent ExtuiTreeParent
---- @param texResource ResourceTextureResource
---- @param setter fun(newValue: FixedString)
-local function renderTexResourceItem(parent, texResource, setter)
-    local sourceFileName = RBStringUtils.GetLastPath(texResource.SourceFile)
-    local guid = texResource.Guid
-    local group = renderPopupItem(parent, sourceFileName .. "##" .. guid,
+--- @param resource ResourceTextureResource|ResourceVisualResource
+--- @param ctx FolderExplorerContext
+local function renderResourceItem(parent, resource, ctx)
+    local sourceFileName = RBStringUtils.GetLastPath(resource.SourceFile)
+    local guid = resource.Guid
+    local group
+    group = renderPopupItem(parent, sourceFileName .. "##" .. guid,
         RB_ICONS.Box, function()
-            setter(guid)
+            ctx.onClick(guid, group)
         end)
     local imgBtn = group.UserData.Image --[[@as ExtuiImageButton]]
     imgBtn.Tint = { 0.3, 0.7, 0.3, 1 }
@@ -60,24 +61,26 @@ local function renderTexResourceItem(parent, texResource, setter)
     end
 
     group.OnRightClick = function()
-        local res = Ext.Resource.Get(guid, "Texture") --[[@as ResourceTextureResource]]
-        local detailPopup = parent:AddPopup("##TextureDetailsPopup" .. guid)
-        local stringified = {}
-        for field, value in pairs(res) do
-            stringified[field] = tostring(value)
+        ctx.onRightClick(guid, group)
+    end
+
+    if ctx.canDrag then
+        group.CanDrag = true
+        group.DragDropType = string.sub(guid, 1, 8)
+        
+        group.OnDragStart = function(sel)
+            ctx.onDragDrop(sel, guid)
         end
-        ImguiElements.AddReadOnlyAttrTable(detailPopup, stringified)
-        group.OnRightClick = function ()
-            detailPopup:Open()
+        group.OnDragEnd = function(sel)
+            sel.DragPreview:Clear()
         end
-        detailPopup:Open()
     end
 
     return group, sourceFileName
 end
 
 --- @param parent ExtuiTreeParent
---- @param trieNode TextureTrieNode
+--- @param trieNode FolderTrieNode
 --- @param currentPath string[]
 --- @param pathUpdater fun(newPath: string[])
 --- @param allGroups table<string, ExtuiGroup[]>
@@ -85,7 +88,7 @@ end
 local function renderSubFolders(parent, trieNode, currentPath, pathUpdater, allGroups)
     allGroups = allGroups or {}
     local cnt = 0
-    for childName, childNode in RBUtils.SortedPairs(trieNode.__children or {}) do
+    for childName, childNode in RBUtils.SortedPairs(trieNode.Children or {}) do
         local newPath = {}
         for _, p in ipairs(currentPath) do
             table.insert(newPath, p)
@@ -94,6 +97,10 @@ local function renderSubFolders(parent, trieNode, currentPath, pathUpdater, allG
         local group = renderPopupItem(parent, childName, RB_ICONS.Folder_Outline, function()
             pathUpdater(newPath)
         end)
+        group.OnHoverEnter = function()
+            group.UserData.Selectable:Tooltip():AddText(table.concat(newPath, "/"))
+            group.OnHoverEnter = nil
+        end
         local lowerName = childName:lower()
         allGroups[lowerName] = allGroups[lowerName] or {}
         table.insert(allGroups[lowerName], group)
@@ -104,49 +111,31 @@ end
 
 --- @param parent ExtuiChildWindow
 --- @param path string[]
---- @param setter fun(newValue: FixedString)
---- @param pathUpdater fun(newPath: string[])
+--- @param ctx FolderExplorerContext
 --- @return table<string, ExtuiGroup[]>
-function renderFolder(parent, path, setter, pathUpdater)
+function renderFolder(parent, path, ctx)
     ImguiHelpers.DestroyAllChildren(parent)
 
-    local texManager = TextureResourceManager
-    local trieNode = texManager.CachedTextureTrie
+    local root = ctx.root
     local allGroups = {}
-    local validPath = texManager:ValidateTextureResourcePath(path)
+    local validPath = ctx.pathValidator(path)
 
     for _, p in ipairs(validPath) do
-        local nextNode = trieNode.__children[p]
+        local nextNode = root.Children[p]
         if not nextNode then
             Debug("renderFolder: Invalid path: " .. table.concat(path, "/"))
             break
         end
-        trieNode = nextNode
+        root = nextNode
     end
 
     local childCnt = 0
-    --[[if #validPath > 0 then
-        renderPopupItem(parent, ".. Data/", RB_ICONS.Folder_Home, function()
-            pathUpdater({})
-        end)
+    childCnt = childCnt + renderSubFolders(parent, root, validPath, ctx.pathUpdater, allGroups)
 
-        local currentPathText = "Back"
-        renderPopupItem(parent, ".. " .. currentPathText, RB_ICONS.Folder_Arrow_Left, function()
-            local newPath = {}
-            for i = 1, #validPath - 1 do
-                table.insert(newPath, validPath[i])
-            end
-            pathUpdater(newPath)
-        end)
-        childCnt = childCnt + 2
-    end]]
-
-    childCnt = childCnt + renderSubFolders(parent, trieNode, validPath, pathUpdater, allGroups)
-
-    --- @type table<string, ResourceTextureResource[]>
+    --- @type table<string, ResourceTextureResource[]|ResourceVisualResource[]>
     local sortedRes = {}
-    for resourceId, _ in pairs(trieNode.__resources or {}) do
-        local res = Ext.Resource.Get(resourceId, "Texture") --[[@as ResourceTextureResource]]
+    for resourceId, _ in pairs(root.Resources or {}) do
+        local res = Ext.Resource.Get(resourceId, ctx.resType) --[[@as ResourceTextureResource|ResourceVisualResource]]
         if res then
             local sourceFileName = RBStringUtils.GetLastPath(res.SourceFile)
             sortedRes[sourceFileName] = sortedRes[sourceFileName] or {}
@@ -159,7 +148,7 @@ function renderFolder(parent, path, setter, pathUpdater)
             return a.Guid < b.Guid
         end)
         for _, res in ipairs(resList) do
-            local group, itemName = renderTexResourceItem(parent, res, setter)
+            local group, itemName = renderResourceItem(parent, res, ctx)
             local lowerName = itemName:lower()
             allGroups[lowerName] = allGroups[lowerName] or {}
             table.insert(allGroups[lowerName], group)
@@ -190,9 +179,9 @@ end
 
 --- @param parent ExtuiTreeParent
 --- @param path string[]
---- @param setter fun(newValue: FixedString)
---- @param pathUpdater fun(newPath: string[])
-local function renderFolderTextLink(parent, path, setter, pathUpdater, sameLine)
+--- @param ctx FolderExplorerContext
+--- @param sameLine boolean
+local function renderFolderTextLink(parent, path, ctx, sameLine)
     local uuid = RBUtils.Uuid_v4()
     local lastPath = path[#path]
     local textLink = parent:AddText(lastPath)
@@ -206,7 +195,7 @@ local function renderFolderTextLink(parent, path, setter, pathUpdater, sameLine)
         for i = 1, #path - 1 do
             table.insert(newPath, path[i])
         end
-        pathUpdater(newPath)
+        ctx.pathUpdater(newPath)
     end
 
     local sepLink = parent:AddButton("/" .. "##SepLink" .. uuid)
@@ -225,7 +214,7 @@ local function renderFolderTextLink(parent, path, setter, pathUpdater, sameLine)
     sepLink.OnClick = function()
         local popup = parent:AddPopup("##Popup" .. uuid)
         popup:SetSizeConstraints({900 * SCALE_FACTOR, 0})
-        renderFolder(popup:AddChildWindow("##"), path, setter, pathUpdater)
+        renderFolder(popup:AddChildWindow("##"), path, ctx)
         sepLink.OnClick = function()
             popup:Open()
         end
@@ -235,9 +224,8 @@ end
 
 --- @param parent ExtuiTreeParent
 --- @param currentPath string[]
---- @param setter fun(newValue: FixedString)
---- @param pathUpdater fun(newPath: string[])
-local function renderFolderPath(parent, currentPath, setter, pathUpdater)
+--- @param ctx FolderExplorerContext
+local function renderFolderPath(parent, currentPath, ctx)
     ImguiHelpers.DestroyAllChildren(parent)
 
     local pathGroup = parent:AddGroup("##TextureFolderPath")
@@ -250,7 +238,7 @@ local function renderFolderPath(parent, currentPath, setter, pathUpdater)
         for j = 1, i do
             table.insert(newPath, currentPath[j])
         end
-        renderFolderTextLink(pathGroup, newPath, setter, pathUpdater, sameLine)
+        renderFolderTextLink(pathGroup, newPath, ctx, sameLine)
     end
 
     local pathInput = parent:AddInputText("##TextureFolderPathInput", "")
@@ -265,7 +253,7 @@ local function renderFolderPath(parent, currentPath, setter, pathUpdater)
             searchTerm = path[#path] or ""
             path[#path] = nil
         end
-        local validPath = TextureResourceManager:ValidateTextureResourcePath(path)
+        local validPath = ctx.pathValidator(path)
         return validPath, searchTerm
     end
 
@@ -304,7 +292,7 @@ local function renderFolderPath(parent, currentPath, setter, pathUpdater)
         local function confirmInput()
             leaveFocus()
             local newValidPath = getValidPathFromInput()
-            pathUpdater(newValidPath)
+            ctx.pathUpdater(newValidPath)
         end
 
         pathInput.OnChange = function ()
@@ -329,30 +317,49 @@ local function renderFolderPath(parent, currentPath, setter, pathUpdater)
     end
 end
 
+--- @class FolderExplorerContext
+--- @field root FolderTrieNode
+--- @field getter fun(): FixedString
+--- @field setter fun(newValue: FixedString)
+--- @field onClick fun(guid: FixedString, group: ExtuiGroup)
+--- @field onRightClick fun(guid: FixedString, group: ExtuiGroup)
+--- @field pathValidator fun(pathParts: string[]): string[]
+--- @field resType "Texture"|"Visual"
+--- @field renderOnParent boolean
+--- @field canDrag boolean
+--- @field pathUpdater fun(newPath: string[])
+--- @field onDragStart fun(sel: ExtuiSelectable, guid: FixedString)
+--- @field onDragEnd fun(sel: ExtuiSelectable, guid: FixedString)
+
 --- @param parent ExtuiTreeParent
---- @param getter fun():any
---- @param setter fun(newValue:FixedString)
---- @return ExtuiPopup
-function ImguiElements.AddTexturePopup(parent, getter, setter)
+--- @param ctx FolderExplorerContext
+--- @return ExtuiTreeParent
+function ImguiElements.AddFolderExplorer(parent, ctx)
     local id = RBUtils.Uuid_v4()
-    local safeGetter = function()
-        local propertyValue = getter()
-        if not RBUtils.IsUuidShape(propertyValue) then
-            propertyValue = GUID_NULL
+    local initRes = nil
+    local initFileName = "None"
+    local safeGetter = nil
+    local initValue = GUID_NULL
+    if ctx.getter and ctx.setter then
+        safeGetter = function()
+            local propertyValue = ctx.getter()
+            if not RBUtils.IsUuidShape(propertyValue) then
+                propertyValue = GUID_NULL
+            end
+            return propertyValue
         end
-        return propertyValue
+        initValue = safeGetter()
+        initRes = Ext.Resource.Get(initValue, ctx.resType) --[[@as ResourceTextureResource]]
+        if not initRes then
+            Debug("ImguiElements.AddTexturePopup: Initial texture resource not found for id " .. tostring(initValue))
+        end
+        initFileName = initRes and RBStringUtils.GetLastPath(initRes.SourceFile) or "None"
     end
-    local initValue = safeGetter()
-    local initRes = Ext.Resource.Get(initValue, "Texture") --[[@as ResourceTextureResource]]
-    if not initRes then
-        Debug("ImguiElements.AddTexturePopup: Initial texture resource not found for id " .. tostring(initValue))
-    end
-    local initFileName = initRes and RBStringUtils.GetLastPath(initRes.SourceFile) or "None"
-    local initPath = initRes and RBStringUtils.GetPathAfterData(initRes.SourceFile) or defaultTexturePath
-    local initPathParts = TextureResourceManager:ValidateTextureResourcePath(RBStringUtils.SplitByString(initPath, "/"))
+    local initPath = initRes and RBStringUtils.GetPathAfterData(initRes.SourceFile) or defaultPath
+    local initPathParts = ctx.pathValidator(RBStringUtils.SplitByString(initPath, "/"))
     local lastValidPath = {}
     local allGroups = {} --[[@type table<string, ExtuiGroup[]>]]
-    local popup = parent:AddPopup("EditStringParameterPopup##" .. id)
+    local popup = ctx.renderOnParent and parent:AddGroup("Folder Explorer") or parent:AddPopup("EditStringParameterPopup##" .. id)
     local alignedTable = ImguiElements.AddAlignedTable(popup)
 
     --- @type ExtuiChildWindow
@@ -381,7 +388,8 @@ function ImguiElements.AddTexturePopup(parent, getter, setter)
         updateFolderInput(table.concat(newPath, "/"))
         updateFolder(newPath)
     end
-    local function updateSelectedTexture()
+    ctx.pathUpdater = pathUpdater
+    local function updateSelectedResource()
     end
     function updateFolderInput(path)
     end
@@ -390,40 +398,38 @@ function ImguiElements.AddTexturePopup(parent, getter, setter)
         if not folderWindow then
             return
         end
-        allGroups = renderFolder(folderWindow, path, function(newValue)
-            local res = Ext.Resource.Get(newValue, "Texture") --[[@as ResourceTextureResource]]
+        allGroups = renderFolder(folderWindow, path, ctx)
+    end
+
+    local currentFileNameInput, jumpToCell = nil, nil
+    if ctx.getter and ctx.setter then
+        currentFileNameInput, jumpToCell = alignedTable:AddInputText("Current Texture", initFileName)
+        currentFileNameInput.ReadOnly = true
+
+        local jumpToBtn = jumpToCell:AddButton("<")
+        local resetBtn = ImguiElements.AddResetButton(jumpToCell, true)
+        resetBtn.OnClick = function()
+            ctx.setter(initValue)
+            updateSelectedResource()
+        end
+        jumpToBtn:Tooltip():AddText("Jump to folder of current texture")
+        jumpToBtn.SameLine = true
+        jumpToBtn.OnClick = function()
+            if not safeGetter then return end
+            local propertyValue = safeGetter()
+            local res = Ext.Resource.Get(propertyValue, "Texture") --[[@as ResourceTextureResource]]
             if res then
-                setter(newValue)
-                updateSelectedTexture()
+                local afterData = RBStringUtils.GetPathAfterData(res.SourceFile)
+                local pathParts = RBStringUtils.SplitByString(afterData, "/")
+                pathParts[#pathParts] = nil -- remove file name
+                local validPath = TextureResourceManager:ValidateTextureResourcePath(pathParts)
+                pathUpdater(validPath)
             end
-        end, pathUpdater)
-    end
-
-    local currentFileNameInput, jumpToCell = alignedTable:AddInputText("Current Texture", initFileName)
-    currentFileNameInput.ReadOnly = true
-
-    local jumpToBtn = jumpToCell:AddButton("<")
-    local resetBtn = ImguiElements.AddResetButton(jumpToCell, true)
-    resetBtn.OnClick = function()
-        setter(initValue)
-        updateSelectedTexture()
-    end
-    jumpToBtn:Tooltip():AddText("Jump to folder of current texture")
-    jumpToBtn.SameLine = true
-    jumpToBtn.OnClick = function()
-        local propertyValue = safeGetter()
-        local res = Ext.Resource.Get(propertyValue, "Texture") --[[@as ResourceTextureResource]]
-        if res then
-            local afterData = RBStringUtils.GetPathAfterData(res.SourceFile)
-            local pathParts = RBStringUtils.SplitByString(afterData, "/")
-            pathParts[#pathParts] = nil -- remove file name
-            local validPath = TextureResourceManager:ValidateTextureResourcePath(pathParts)
-            pathUpdater(validPath)
         end
     end
 
     local fodlerPathInput = alignedTable:AddNewLine("Path")
-    renderFolderPath(fodlerPathInput, initPathParts, setter, pathUpdater)
+    renderFolderPath(fodlerPathInput, initPathParts, ctx)
     --local folderPresent = alignedTable:AddNewLine("Folder")
     local folderExplorerCell = alignedTable:AddNewLine("Folder Explorer")
     local folderSearchInput = folderExplorerCell:AddInputText("##TextureFolderSearch")
@@ -445,19 +451,26 @@ function ImguiElements.AddTexturePopup(parent, getter, setter)
     folderWindow = folderExplorerCell:AddChildWindow("Folder Explorer")
 
     function updateFolderInput()
-        renderFolderPath(fodlerPathInput, lastValidPath, setter, pathUpdater)
+        renderFolderPath(fodlerPathInput, lastValidPath, ctx)
     end
 
-    function updateSelectedTexture()
-        local propertyValue = safeGetter()
-        local res = Ext.Resource.Get(propertyValue, "Texture") --[[@as ResourceTextureResource]]
-        currentFileNameInput.Text = res and RBStringUtils.GetLastPath(res.SourceFile) or "None"
+    if ctx.getter and ctx.setter then
+        function updateSelectedResource()
+            if not safeGetter then return end
+            local propertyValue = safeGetter()
+            local res = Ext.Resource.Get(propertyValue, "Texture") --[[@as ResourceTextureResource]]
+            if not currentFileNameInput then return end
+            currentFileNameInput.Text = res and RBStringUtils.GetLastPath(res.SourceFile) or "None"
+        end
     end
 
     lastValidPath = initPathParts
     updateFolder(lastValidPath)
 
-    popup:SetSizeConstraints({900 * SCALE_FACTOR, 0}, {1200 * SCALE_FACTOR, 2000 * SCALE_FACTOR})
+    if not ctx.renderOnParent then
+        --- @diagnostic disable-next-line
+        popup:SetSizeConstraints({900 * SCALE_FACTOR, 0}, {1200 * SCALE_FACTOR, 2000 * SCALE_FACTOR})
+    end
 
     return popup
 end

@@ -8,6 +8,7 @@ RBUtils.RequireFiles("Client/UI/Components/", {
     "EffectBrowser",
     "RootTemplateBrowser",
     "CCAVBrowser",
+    "VisualBrowser",
     "EntityTab",
     "EffectTab/__init",
     "MaterialPresetsMenu",

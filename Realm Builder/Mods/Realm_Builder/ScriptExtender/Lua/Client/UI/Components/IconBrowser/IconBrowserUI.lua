@@ -1,4 +1,8 @@
----
+--- @class IconBrowserMiscOptions
+--- @field Name string
+--- @field Values string[]
+--- @field Default string
+--- @field OnSelect fun(self: IconBrowserMiscOptions, value:string, browser: IconBrowser)
 
 --- @class IconBrowser<K>
 --- @field panel ExtuiWindow
@@ -7,6 +11,7 @@
 --- @field dataManager ManagerBase<K>
 --- @field iconsImage table<string, ExtuiImageButton|ExtuiStyledRenderable>
 --- @field tooltipNameOptions string[]
+--- @field MiscOptions IconBrowserMiscOptions[]
 --- @field CreateCachedSort fun(self, field:string)
 --- @field OnSelectChange fun(self, guid:GUIDSTRING)
 --- @field Toggle fun(selfr)
@@ -418,81 +423,98 @@ function IconBrowser:RenderSearchOptionsMenu()
 end
 
 function IconBrowser:RenderMiscMenu()
+    self.MiscValues = self.MiscValues or {}
+    local options = self.MiscOptions or {}
+
+    local iconPRBefore = self.iconPR
+    local defaultOptions = {
+        {
+            Name = GetLoca("Name Order"),
+            Values = { GetLoca("Name Ascend"), GetLoca("Name Descend") },
+            Default = GetLoca("Name Ascend"),
+            OnSelect = function(_, value)
+                if value == GetLoca("Name Ascend") then
+                    self.nameAscend = true
+                else
+                    self.nameAscend = false
+                end
+                self:RenderIcons()
+            end,
+        },
+        {
+            Name = GetLoca("Tooltip Name"),
+            Values = self.tooltipNameOptions or { self.iconTooltipName },
+            Default = self.iconTooltipName,
+            OnSelect = function(_, value)
+                self.iconTooltipName = value
+                self:RenderIcons()
+            end,
+        },
+        {
+            Name = GetLoca("Match Tags"),
+            Values = { GetLoca("Match All Tags"), GetLoca("Match Any Tags") },
+            Default = GetLoca("Match All Tags"),
+            OnSelect = function(_, value)
+                if value == GetLoca("Match All Tags") then
+                    self.matchAllTags = true
+                else
+                    self.matchAllTags = false
+                end
+                self:Search()
+            end,
+        },
+        
+    }
+
+    if not self.disableIcon then
+        table.insert(defaultOptions, {
+            Name = GetLoca("Icon to Name"),
+            Values = { GetLoca("Use Buttons"), GetLoca("Use Image Buttons") },
+            Default = self.iconToName and GetLoca("Use Buttons") or GetLoca("Use Image Buttons"),
+            OnSelect = function(_, value)
+                self.iconToName = value == GetLoca("Use Buttons")
+                if self.iconToName then
+                    iconPRBefore = self.iconPR
+                    self.iconPR = 1
+                else
+                    self.iconPR = iconPRBefore
+                end
+
+                self:RenderPage()
+            end,
+        })
+    end
+
     self.miscButtonContainer = self.optionRow:AddCell()
 
     self.miscSearchButton = self.topMenuBar:AddMenu(GetLoca("Misc"))
     self.miscPopup = self.miscSearchButton
 
-    self.nameAscendSelect = self.miscPopup:AddItem(GetLoca("Name Ascend"))
-    self.combineSearchSelect = self.miscPopup:AddItem(GetLoca("Match Any Tags"))
-    self.tooltipName = self.miscPopup:AddItem(GetLoca("Tooltip Name") .. ": " .. self.iconTooltipName)
-    local iconToNameButton = self.miscPopup:AddItem(GetLoca("Icon to Name"))
+    local function renderOption(option)
+        local menu = self.miscPopup:AddMenu(option.Name)
 
-    self.nameAscendSelect.Label = self.nameAscend and GetLoca("Name Ascend") or
-        GetLoca("Name Descend")
-
-    self.nameAscendSelect.OnClick = function()
-        self.nameAscend = not self.nameAscend
-        self.nameAscendSelect.Label = self.nameAscend and GetLoca("Name Ascend") or
-            GetLoca("Name Descend")
-        self:RenderIcons()
-    end
-
-
-    self.combineSearchSelect.Label = self.matchAllTags and GetLoca("Match All Tags") or GetLoca("Match Any Tags")
-
-    self.combineSearchSelect.OnClick = function()
-        self.matchAllTags = not self.matchAllTags
-        self.combineSearchSelect.Label = self.matchAllTags and GetLoca("Match All Tags") or GetLoca("Match Any Tags")
-        self:Search()
-    end
-
-    self.tooltipName.OnClick = function()
-        local changed = self.iconTooltipName
-        local curIndex = table.find(self.tooltipNameOptions, self.iconTooltipName) or 1
-
-        local nextIndex = (curIndex % #self.tooltipNameOptions) + 1
-        self.iconTooltipName = self.tooltipNameOptions[nextIndex]
-        if not self.iconTooltipName then
-            self.iconTooltipName = self.tooltipNameOptions[1]
-        end
-        if changed ~= self.iconTooltipName then
-            self.tooltipName.Label = GetLoca("Tooltip Name") .. ": " .. self.iconTooltipName
-            self:RenderIcons()
+        local selected = self.MiscValues[option.Name] or option.Default or option.Values[1]
+        local items = {}
+        for _, value in ipairs(option.Values) do
+            local item = menu:AddSelectable(value)
+            item.Selected = selected == value
+            item.OnClick = function()
+                option:OnSelect(value, self)
+                self.MiscValues[option.Name] = value
+                for _, v in ipairs(items) do
+                    v.Selected = v.Label == value
+                end
+            end
+            table.insert(items, item)
         end
     end
 
-    local useButtonsText = GetLoca("Use Buttons")
-    local useImageButtonsText = GetLoca("Use Image Buttons")
-    local function updateIconToNameText()
-        if self.iconToName then
-            return useButtonsText
-        else
-            return useImageButtonsText
-        end
+    for _, option in ipairs(defaultOptions) do
+        renderOption(option)
     end
 
-    local iconPRBefore = self.iconPR
-
-    iconToNameButton.Label = updateIconToNameText()
-    iconToNameButton.OnClick = function()
-        if self.disableIcon then
-            ImguiHelpers.SetImguiDisabled(iconToNameButton, true)
-            return
-        end
-        self.iconToName = not self.iconToName
-        iconToNameButton.Label = updateIconToNameText()
-        if self.iconToName then
-            iconPRBefore = self.iconPR
-            self.iconPR = 1
-        else
-            self.iconPR = iconPRBefore
-        end
-
-        self:RenderPage()
-    end
-    if self.disableIcon then
-        ImguiHelpers.SetImguiDisabled(iconToNameButton, true)
+    for _, option in ipairs(options) do
+        renderOption(option)
     end
 end
 

@@ -1,4 +1,7 @@
+local OrbitalCameraUI = Ext.Require("Client/Editor/OrbitalCamera.lua") --[[@as OrbitalCameraUI]]
+
 --- @class CameraTool
+--- @field CameraUI OrbitalCameraUI
 --- @field CameraProxy CameraProxy
 --- @field Init fun(self:CameraTool)
 CameraTool = {}
@@ -47,6 +50,7 @@ function CameraTool:Init()
     end
 
     self.CameraProxy = CameraProxy.new()
+    self.CameraUI = OrbitalCameraUI.new(self.CameraProxy)
     self.CameraToolKeybind = KeybindManager:CreateModule("CameraTool")
     self.CameraToolKeybind:AddModuleCondition(function (e)
         return IsInPhotoMode()
@@ -61,9 +65,6 @@ end
 --- @param parent ExtuiTreeParent
 local function renderPositionSaver(parent)
     parent = parent:AddGroup("PositionSaver")
-    --- @class PositionEntry
-    --- @field Name string
-    --- @field Transform Transform
 
     local saveLabelPattern = "[%s]"
     local function generateLabel()
@@ -73,13 +74,10 @@ local function renderPositionSaver(parent)
     local entries = {}
 
     local function refreshGroups() end
-    --- @param entry PositionEntry
+    --- @param entry CameraAnimationEntry
     --- @param idx integer
     local function renderSingleEntry(entry, idx)
         local id = entry.Name .. idx
-        local entryTransform = entry.Transform
-        local translation = entryTransform.Translate
-        
         local function suffix(str)
             return str .. "##" .. id
         end
@@ -89,8 +87,7 @@ local function renderPositionSaver(parent)
         local xBtn = group:AddButton(suffix("[X]"))
         StyleHelpers.ApplyDangerButtonStyle(xBtn)
 
-        local translateStr = makeTranslationStr(translation)
-        local nameBtn = CameraTool:RenderCameraTransformButton(group, entry.Name, entryTransform)
+        local nameBtn = CameraTool:RenderCameraTransformButton(group, nil, entry)
         nameBtn.SameLine = true
         nameBtn.OnDragDrop = function() end -- 
 
@@ -108,12 +105,13 @@ local function renderPositionSaver(parent)
             local cam = RBGetCamera()
             if not cam or not cam.PhotoModeCameraSavedTransform then return end
             local camTransform = getCameraTransform()
-
             local name = generateLabel()
 
             table.insert(entries, {
+                TimeStamp = Ext.Timer.MonotonicTime(),
                 Name = name,
-                Transform = camTransform
+                Transform = camTransform,
+                OrbitalCameraState = CameraTool.CameraUI:Serialize()
             })
             refreshGroups()
         end
@@ -137,7 +135,8 @@ function CameraTool:RenderPanel(parent)
 
     local cT = ImguiElements.AddCollapsingTable(parent, "Camera Animator", "Position Saver",
         {
-            CollapseDirection = "Right"
+            CollapseDirection = "Right",
+            SideBarWidth = 600 * SCALE_FACTOR,
         })
 
     local mainArea = cT.MainArea
@@ -155,14 +154,18 @@ function CameraTool:RenderPositionSaver(parent)
 end
 
 --- @param parent ExtuiTreeParent
---- @param name string
---- @param transform Transform
+--- @param label string?
+--- @param entry CameraAnimationEntry
 --- @return ExtuiButton
-function CameraTool:RenderCameraTransformButton(parent, name, transform)
-    name = name or "Unnamed Transform"
-    local translation = transform and transform.Translate or nil
-    local translateStr = transform and makeTranslationStr(translation) or " (Drag or Drop Here)"
-    local btn = parent:AddButton(name .. translateStr)
+function CameraTool:RenderCameraTransformButton(parent, label, entry)
+    local transform = entry.Transform
+    local timeStamp = entry.TimeStamp or Ext.Timer.MonotonicTime()
+    if not label then
+        local translation = transform and transform.Translate or nil
+        local translateStr = transform and makeTranslationStr(translation) or " (Drag or Drop Here)"
+        label = translateStr
+    end
+    local btn = parent:AddButton(label .. "##" .. timeStamp)
     if transform then
         btn.UserData = transform
     end
@@ -174,20 +177,22 @@ function CameraTool:RenderCameraTransformButton(parent, name, transform)
         if not camProxy then return end
         transform = btn.UserData
         if not transform then return end
+        if entry.OrbitalCameraState then
+            CameraTool.CameraUI:Unserialize(entry.OrbitalCameraState)
+        end
         camProxy:SetTransform(transform)
     end
 
     --- @param e ExtuiStyledRenderable
     btn.OnDragStart = function (e)
         e.UserData = deepCopy(e.UserData or transform)
-        e.DragPreview:AddText(name .. translateStr)
+        e.DragPreview:AddText(label)
     end
 
     btn.OnDragDrop = function (e, drop)
         if drop and drop.UserData then
             transform = drop.UserData
             btn.UserData = transform
-            btn.Label = name .. makeTranslationStr(transform.Translate)
         end
     end
 
@@ -208,13 +213,12 @@ function CameraTool:RenderMainArea(parent)
     self:RenderCameraAnimator(lowerWindow)
 end
 
-local OrbitalCameraUI = Ext.Require("Client/Editor/OrbitalCamera.lua") --[[@as OrbitalCameraUI]]
 --- @param parent ExtuiTreeParent
 function CameraTool:RenderOrbitalCameraControls(parent)
     local camProxy = self.CameraProxy
     if not camProxy then return end
 
-    local orbCamUI = OrbitalCameraUI.new(camProxy)
+    local orbCamUI = self.CameraUI
 
     local title = parent:AddSelectable("Orbital Camera Controls")
     local runningText = GetLoca("Orbital Camera Running")
@@ -280,6 +284,7 @@ end
 
 --- @class CameraAnimationEntry
 --- @field Name string
+--- @field OrbitalCameraState OrbitalCameraState
 --- @field From Transform
 --- @field To Transform
 --- @field Duration number
