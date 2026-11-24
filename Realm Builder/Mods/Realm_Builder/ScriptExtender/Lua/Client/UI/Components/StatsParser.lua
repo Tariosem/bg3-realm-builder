@@ -509,7 +509,7 @@ function StatsParser:ParsePassives(passives)
 
                 --- @type ExtuiTable
                 local paraTable = parent:AddTable("ParaTable##"..pass, 2)
-                paraTable.ColumnDefs[1] = { Width = 60 * SCALE_FACTOR , FixedWidth = true }
+                paraTable.ColumnDefs[1] = { Width = 60 * SCALE_FACTOR , WidthFixed = true }
                 paraTable.ColumnDefs[2] = { WidthStretch = true }
                 local paraRow = paraTable:AddRow()
                 local leftCell = paraRow:AddCell()

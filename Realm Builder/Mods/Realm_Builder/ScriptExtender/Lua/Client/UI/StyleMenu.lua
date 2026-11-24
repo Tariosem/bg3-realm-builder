@@ -26,6 +26,10 @@ function StyleMenu:Render()
 
     --self:RenderPreviewWindow()
 
+    --self.panel:AddButton("Something").OnClick = function ()
+    --    Ext.IMGUI.ToggleDebugTools("StyleEditor")
+    --end
+
     self:RenderSaveLoad()
 
     self:RenderColorPickers()
@@ -109,13 +113,8 @@ function StyleMenu:RenderColorPickers()
         accentColorPicker:OnChange()
     end
 
-    local secondaryColorPicker = self.panel:AddColorEdit(GetLoca("Secondary Accent Color"))
-    secondaryColorPicker.Color = RBUICONFIG.Theme.Color.Accent2 or {0.3, 0.3, 0.3, 0.85}
-    secondaryColorPicker.OnChange = function(c)
-        local color = secondaryColorPicker.Color
-        RBUICONFIG.Theme.Color.Accent2 = color
-        accentColorPicker:OnChange()
-    end
+    local accent2ColorPicker = self.panel:AddColorEdit(GetLoca("Secondary Accent Color"))
+    accent2ColorPicker.Color = RBUICONFIG.Theme.Color.Accent2 or {0.3, 0.3, 0.3, 0.85}
 
     local bgColorPicker = self.panel:AddColorEdit(GetLoca("Background Color"))
     bgColorPicker.Color = RBUICONFIG.Theme.Color.MainBackground or {0.1, 0.1, 0.1, 0.85}
@@ -197,9 +196,10 @@ function StyleMenu:RenderColorPickers()
         colorPickers[name] = colorPicker
     end
 
+    local accent2Offset = { dh = 0.08, ds = 0.10, dv = 0.06 }
     accentColorPicker.OnChange = function(c)
         local themeColor = accentColorPicker.Color
-        local accent2Color = secondaryColorPicker.Color
+        local accent2Color = ColorUtils.ShiftHsv({ColorUtils.RGBtoHSV(themeColor[1], themeColor[2], themeColor[3])}, accent2Offset.dh, accent2Offset.ds, accent2Offset.dv)
         local bgColor = bgColorPicker.Color
         local generatedColors = ThemeHelpers.GenerateTheme(themeColor, accent2Color, bgColor) 
         for colorName, colorValue in pairs(generatedColors) do
@@ -212,8 +212,33 @@ function StyleMenu:RenderColorPickers()
             p.OnChange()
             ::continue::
         end
+        accent2ColorPicker.Color = accent2Color
         themeAlphaSlider.Value = {themeColor[4] or 1, 0, 0, 0}
-        self.saveFuncs.LOPMainColor = function()
+        self.saveFuncs.RBMainColor = function()
+            RBUICONFIG.Theme.Color.Accent = themeColor
+            RBUICONFIG.Theme.Color.MainBackground = bgColor
+        end
+    end
+
+    --- @param c ExtuiColorEdit
+    accent2ColorPicker.OnChange = function(c)
+        local themeColor = accentColorPicker.Color
+        local accent2Color = c.Color
+        local bgColor = bgColorPicker.Color
+        local generatedColors = ThemeHelpers.GenerateTheme(themeColor, accent2Color, bgColor) 
+        for colorName, colorValue in pairs(generatedColors) do
+            colorValue = {colorValue[1], colorValue[2], colorValue[3], colorValue[4] or c.Color[4]}
+            local p = colorPickers[colorName]
+            if not p then
+                goto continue
+            end
+            p.Color = colorValue
+            p.OnChange()
+            ::continue::
+        end
+        accent2ColorPicker.Color = accent2Color
+        themeAlphaSlider.Value = {themeColor[4] or 1, 0, 0, 0}
+        self.saveFuncs.RBMainColor = function()
             RBUICONFIG.Theme.Color.Accent = themeColor
             RBUICONFIG.Theme.Color.MainBackground = bgColor
         end

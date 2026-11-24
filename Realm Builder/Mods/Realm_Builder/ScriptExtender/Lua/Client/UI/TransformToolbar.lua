@@ -47,7 +47,7 @@ function TransformToolbar:__init()
 
 end
 
-local pieMenu = Ext.Require("Client/UI/Elements/Custom/PieMenu.lua").new() --[[@as PieMenu]]
+local pieMenu = Ext.Require("Client/UI/Elements/Custom/PieMenu.lua").new("Snap") --[[@as PieMenu]]
 function TransformToolbar:RegisterKeyInputEvents()
     if self.Registered then return end
     self.Registered = true
@@ -96,7 +96,11 @@ function TransformToolbar:RegisterKeyInputEvents()
 
         if guid and guid ~= "" then
             if self.InputStates.MultiSelecting then
-                self.Selecting[guid] = {}
+                if self.Selecting[guid] then
+                    self.Selecting[guid] = nil
+                else
+                    self.Selecting[guid] = {}
+                end
 
                 local proxies = {}
                 for selGuid, _ in pairs(self.Selecting) do
@@ -106,7 +110,12 @@ function TransformToolbar:RegisterKeyInputEvents()
                 RB_GLOBALS.TransformEditor:Select(proxies)
             else
                 self.Selecting = {}
-                RB_GLOBALS.TransformEditor:Select({ MovableProxy.CreateByGuid(guid) })
+                local proxy = MovableProxy.CreateByGuid(guid)
+                if RB_GLOBALS.TransformEditor.Target and #RB_GLOBALS.TransformEditor.Target == 1 and RB_GLOBALS.TransformEditor.Target[1] == proxy then
+                    RB_GLOBALS.TransformEditor:Select({})
+                else
+                    RB_GLOBALS.TransformEditor:Select({proxy})
+                end
             end
         else
         end
@@ -342,6 +351,7 @@ function TransformToolbar:RegisterKeyInputEvents()
     end
 
     ttMod:RegisterEvent("SnapPieMenu", function (e)
+        if e.PreventAction then e:PreventAction() end
         if e.Repeat then return end
         if pieMenu:IsPicking() then
             pieMenu:End()
@@ -355,6 +365,7 @@ function TransformToolbar:RegisterKeyInputEvents()
         if not e.Event ~= "KeyUp" then return end
         if not pieMenu:IsPicking() then return end
         if e.Key == ttMod:GetKeyByEvent("SnapPieMenu").Key then
+            if e.PreventAction then e:PreventAction() end
             pieMenu:End()
         end
     end)

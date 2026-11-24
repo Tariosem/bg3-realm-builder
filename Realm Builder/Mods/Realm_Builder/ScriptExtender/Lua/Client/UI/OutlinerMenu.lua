@@ -310,26 +310,32 @@ function OutlinerMenu:RenderTreeList()
         if not key then return end
 
         local orginState = self.hiddenRoots[key] or false
+        --- @type GUIDSTRING[]
+        local toChange = {}
+        --- @type string[]
+        local toChangeCollections = { key }
         local children = tree:CollectChildren(key)
         for _, childKey in pairs(children) do
             if not tree:IsLeaf(childKey) then -- for collection we update it to the same state
                 self.hiddenRoots[childKey] = not self.hiddenRoots[key]
                 self:UpdateTreeEyeIcon(childKey)
+                table.insert(toChangeCollections, childKey)
                 goto continue
             end
             local prop = EntityStore:GetStoredData(childKey)
             if not prop then goto continue end
 
-            local data = {
-                Guid = prop.Guid,
-                Attributes = {
-                    Visible = self.hiddenRoots[key] or false
-                }
-            }
-            NetChannel.SetAttributes:SendToServer(data)
-            prop.Visible = data.Attributes.Visible
+            table.insert(toChange, childKey)
             ::continue::
         end
+
+        local visibilityChangeRequest = {
+            Guid = toChange,
+            Attributes = {
+                Visible = not orginState
+            }
+        }
+        NetChannel.SetAttributes:SendToServer(visibilityChangeRequest)
 
         if self.hiddenRoots[key] then
             self.hiddenRoots[key] = nil
@@ -342,12 +348,20 @@ function OutlinerMenu:RenderTreeList()
 
         HistoryManager:PushCommand({
             Redo = function()
-                self.hiddenRoots[key] = orginState
-                self.TreeEyeOnClick(e, true)
+                for _, childKey in ipairs(toChangeCollections) do
+                    self.hiddenRoots[childKey] = orginState
+                    self:UpdateTreeEyeIcon(childKey)
+                end
+                visibilityChangeRequest.Attributes.Visible = not orginState
+                NetChannel.SetAttributes:SendToServer(visibilityChangeRequest)
             end,
             Undo = function()
-                self.hiddenRoots[key] = not orginState
-                self.TreeEyeOnClick(e, true)
+                for _, childKey in ipairs(toChangeCollections) do
+                    self.hiddenRoots[childKey] = not orginState
+                    self:UpdateTreeEyeIcon(childKey)
+                end
+                visibilityChangeRequest.Attributes.Visible = orginState
+                NetChannel.SetAttributes:SendToServer(visibilityChangeRequest)
             end,
             Description = "Toggle Collection Visibility"
         })

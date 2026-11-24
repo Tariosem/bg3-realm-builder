@@ -10,7 +10,7 @@
 --- @field RGBtoHSV fun(r:number, g:number, b:number): (number, number, number)
 --- @field AdjustColor fun(color:vec4, dl?:number, ds?:number, da?:number):vec4
 --- @field InvertColor fun(color:vec4):vec4
---- @field BlendColors fun(color1:vec4, color2:vec4, t:number):vec4
+--- @field Blend fun(color1:vec4, color2:vec4, t:number):vec4
 --- @field CompareRGBA fun(color1:vec4, color2:vec4):boolean
 --- @field CompareRGBAByHSV fun(color1:vec4, color2:vec4):boolean
 --- @field GradientText fun(text:string, color1:vec4, color2:vec4, mode?:GradientMode, options:GradientOpts?):GradientResult
@@ -205,7 +205,7 @@ end
 ---@param color2 vec4
 ---@param t number
 ---@return vec4
-function ColorUtils.BlendColors(color1, color2, t)
+function ColorUtils.Blend(color1, color2, t)
     t = Ext.Math.Clamp(t, 0, 1)
     local r = color1[1] * (1 - t) + color2[1] * t
     local g = color1[2] * (1 - t) + color2[2] * t
@@ -240,53 +240,70 @@ function ColorUtils.CompareRGBAByHSV(color1, color2)
     end
 end
 
+function ColorUtils.ShiftHsv(hsv, dh, ds, dv, alphaOverride)
+    local h, s, v = hsv[1], hsv[2], hsv[3]
+    h = (h + (dh or 0)) % 1
+    s = Ext.Math.Clamp(s + (ds or 0), 0, 1)
+    v = Ext.Math.Clamp(v + (dv or 0), 0, 1)
+    local r, g, b = ColorUtils.HSVtoRGB(h, s, v)
+    return {r, g, b, alphaOverride or hsv[4] or 1}
+end 
+
 --- @class ThemeHelpers
 --- @field GenerateTheme fun(accent:vec4, accent2:vec4?, bg:vec4):table<GuiColor, vec4>
 --- @field GenerateUIStyle fun(baseRounding:number, basePadding:number, baseBorder:number):table<GuiStyleVar, number|vec2>
 ThemeHelpers = ThemeHelpers or {}
 
 --- @param accent vec4
---- @param accent2 vec4?
+--- @param accent2 vec4
 --- @param bg vec4
 --- @return table<GuiColor, vec4>
 function ThemeHelpers.GenerateTheme(accent, accent2, bg)
     --- @type table<GuiColor, vec4>
     local colors = {}
-    accent2 = accent2 or accent
+
+    local accentHSV = {ColorUtils.RGBtoHSV(accent[1], accent[2], accent[3])}
+    local accent2HSV = {ColorUtils.RGBtoHSV(accent2[1], accent2[2], accent2[3])}
+
+    local function shade(dv, ds) return ColorUtils.ShiftHsv(accentHSV, 0, ds or 0, dv) end
+    local function shade2(dv, ds) return ColorUtils.ShiftHsv(accent2HSV, 0, ds or 0, dv) end
+    local function tint(c, t) return ColorUtils.Blend(c, {1,1,1,1}, t) end
+    local function fade(c, t) return ColorUtils.Blend(c, {0,0,0,1}, t) end
 
     ----------------------------------------------------
     -- Borders & Separators
     ----------------------------------------------------
-    colors["Border"]            = ColorUtils.AdjustColor(accent, -0.2, -0.3)
-    colors["BorderShadow"]      = ColorUtils.AdjustColor(colors["Border"], -0.3, 0, -0.5)
+    colors["Border"]            = shade(-0.25, -0.15)
+    colors["BorderShadow"]      = fade(colors["Border"], 0.5)
     colors["Separator"]         = colors["Border"]
-    colors["SeparatorHovered"]  = ColorUtils.AdjustColor(accent, 0.15, 0)
-    colors["SeparatorActive"]   = ColorUtils.AdjustColor(accent, 0.15, 0)
+    colors["SeparatorHovered"]  = tint(accent, 0.15)
+    colors["SeparatorActive"]   = tint(accent, 0.15)
 
     ----------------------------------------------------
     -- Buttons
     ----------------------------------------------------
-    colors["Button"]            = ColorUtils.AdjustColor(accent, -0.05, -0.1)
-    colors["ButtonHovered"]     = ColorUtils.AdjustColor(colors["Button"], 0.1, 0)
-    colors["ButtonActive"]      = ColorUtils.AdjustColor(colors["Button"], -0.1, 0)
-    colors["CheckMark"]         = ColorUtils.AdjustColor(accent2, 0, -0.3)
+    colors["Button"]            = shade(-0.05)
+    colors["ButtonHovered"]     = tint(colors["Button"], 0.18)
+    colors["ButtonActive"]      = fade(colors["Button"], 0.12)
+    colors["CheckMark"]         = accent2
+    colors["CheckboxSelectedBg"]= ColorUtils.ShiftHsv(accent2HSV, 0, 0.05, -0.15)
 
     ----------------------------------------------------
-    -- Frames (Inputs, Sliders, etc.)
+    -- Frames
     ----------------------------------------------------
-    colors["FrameBg"]           = ColorUtils.AdjustColor(bg, 0.05, 0)
-    colors["FrameBgHovered"]    = ColorUtils.AdjustColor(accent, 0.1, 0)
-    colors["FrameBgActive"]     = ColorUtils.AdjustColor(accent, -0.1, 0)
+    colors["FrameBg"]           = ColorUtils.Blend(bg, accent, 0.06)
+    colors["FrameBgHovered"]    = ColorUtils.Blend(bg, accent, 0.18)
+    colors["FrameBgActive"]     = ColorUtils.Blend(bg, accent, 0.28)
     colors["SliderGrab"]        = accent
-    colors["SliderGrabActive"]  = ColorUtils.AdjustColor(accent, -0.15, 0)
+    colors["SliderGrabActive"]  = shade(-0.12)
 
     ----------------------------------------------------
     -- Headers & Menus
     ----------------------------------------------------
-    colors["Header"]           = ColorUtils.AdjustColor(accent, -0.05, -0.15)
-    colors["HeaderHovered"]    = ColorUtils.AdjustColor(colors["Header"], 0.15, 0)
-    colors["HeaderActive"]     = ColorUtils.AdjustColor(colors["Header"], -0.15, 0)
-    colors["MenuBarBg"]        = ColorUtils.AdjustColor(bg, 0.03, 0)
+    colors["Header"]            = shade(-0.12, -0.05)
+    colors["HeaderHovered"]     = tint(colors["Header"], 0.15)
+    colors["HeaderActive"]      = fade(colors["Header"], 0.12)
+    colors["MenuBarBg"]         = ColorUtils.Blend(bg, accent, 0.03)
 
     ----------------------------------------------------
     -- Tabs
@@ -294,64 +311,62 @@ function ThemeHelpers.GenerateTheme(accent, accent2, bg)
     colors["Tab"]                       = colors["HeaderActive"]
     colors["TabSelected"]               = colors["Header"]
     colors["TabHovered"]                = colors["HeaderHovered"]
-    --colors["TabUnfocused"]              = ColorUtils.AdjustColor(colors["Tab"], -0.05, 0)
-    colors["TabDimmedSelected"]         = ColorUtils.AdjustColor(colors["TabSelected"], -0.05, 0)
-    colors["TabDimmedSelectedOverline"] = ColorUtils.AdjustColor(accent, 0.05, -0.1)
+    colors["TabDimmedSelected"]         = fade(colors["TabSelected"], 0.05)
+    colors["TabDimmedSelectedOverline"] = shade2(0.05, -0.1)
 
     ----------------------------------------------------
     -- Tables
     ----------------------------------------------------
-    colors["TableHeaderBg"]    = colors["Header"]
-    colors["TableRowBg"]       = bg
-    colors["TableRowBgAlt"]    = ColorUtils.AdjustColor(bg, 0.05, 0)
-    colors["TableBorderStrong"]= colors["Border"]
-    colors["TableBorderLight"] = ColorUtils.AdjustColor(colors["Border"], 0.1, 0)
+    colors["TableHeaderBg"]     = colors["Header"]
+    colors["TableRowBg"]        = bg
+    colors["TableRowBgAlt"]     = ColorUtils.Blend(bg, accent, 0.05)
+    colors["TableBorderStrong"] = colors["Border"]
+    colors["TableBorderLight"]  = tint(colors["Border"], 0.1)
 
     ----------------------------------------------------
     -- Scrollbars & Resize Grips
     ----------------------------------------------------
-    colors["ScrollbarBg"]          = ColorUtils.AdjustColor(bg, -0.02, 0)
-    colors["ScrollbarGrab"]        = ColorUtils.AdjustColor(accent, 0, -0.3)
-    colors["ScrollbarGrabHovered"] = ColorUtils.AdjustColor(colors["ScrollbarGrab"], 0.1, 0)
-    colors["ScrollbarGrabActive"]  = ColorUtils.AdjustColor(colors["ScrollbarGrab"], -0.1, 0)
-    colors["ResizeGrip"]           = ColorUtils.AdjustColor(accent, 0.2, -0.2)
-    colors["ResizeGripHovered"]    = ColorUtils.AdjustColor(accent, 0.1, 0)
-    colors["ResizeGripActive"]     = ColorUtils.AdjustColor(accent, -0.1, 0)
+    colors["ScrollbarBg"]          = fade(bg, 0.03)
+    colors["ScrollbarGrab"]        = shade(-0.15, -0.2)
+    colors["ScrollbarGrabHovered"] = tint(colors["ScrollbarGrab"], 0.12)
+    colors["ScrollbarGrabActive"]  = fade(colors["ScrollbarGrab"], 0.12)
+    colors["ResizeGrip"]           = shade2(0.1, -0.15)
+    colors["ResizeGripHovered"]    = tint(colors["ResizeGrip"], 0.12)
+    colors["ResizeGripActive"]     = fade(colors["ResizeGrip"], 0.12)
 
     ----------------------------------------------------
     -- Navigation & Windows
     ----------------------------------------------------
-    --colors["NavHighlight"]          = accent2
-    colors["NavWindowingHighlight"] = ColorUtils.AdjustColor(accent, 0, 0, -0.25)
-    colors["NavWindowingDimBg"]     = ColorUtils.AdjustColor(bg, 0, 0, -0.65)
-    colors["ModalWindowDimBg"]      = ColorUtils.AdjustColor(bg, 0, 0, -0.65)
-    colors["ChildBg"]               = ColorUtils.AdjustColor(bg, 0.02, 0)
-    colors["PopupBg"]               = ColorUtils.AdjustColor(bg, -0.05, 0)
+    colors["NavWindowingHighlight"] = {accent[1], accent[2], accent[3], 0.75}
+    colors["NavWindowingDimBg"]     = {bg[1], bg[2], bg[3], 0.35}
+    colors["ModalWindowDimBg"]      = {bg[1], bg[2], bg[3], 0.35}
+    colors["ChildBg"]               = ColorUtils.Blend(bg, accent, 0.02)
+    colors["PopupBg"]               = fade(bg, 0.05)
     colors["WindowBg"]              = bg
-    colors["TitleBg"]               = ColorUtils.AdjustColor(bg, -0.1, 0)
-    colors["TitleBgActive"]         = ColorUtils.AdjustColor(accent, 0, -0.2)
-    colors["TitleBgCollapsed"]      = ColorUtils.AdjustColor(bg, -0.05, 0)
+    colors["TitleBg"]               = fade(bg, 0.1)
+    colors["TitleBgActive"]         = shade(-0.15, -0.05)
+    colors["TitleBgCollapsed"]      = fade(bg, 0.05)
 
     ----------------------------------------------------
     -- Text & Links
     ----------------------------------------------------
     colors["Text"]           = {1, 1, 1, 1}
-    colors["TextDisabled"]   = ColorUtils.AdjustColor(colors["Text"], -0.2, -0.7)
-    colors["TextLink"]       = ColorUtils.AdjustColor(accent2, 0.3)
-    colors["TextSelectedBg"] = ColorUtils.AdjustColor(accent, 0, 0, -0.3)
+    colors["TextDisabled"]   = {0.5, 0.5, 0.5, 0.7}
+    colors["TextLink"]       = tint(accent2, 0.25)
+    colors["TextSelectedBg"] = {accent[1], accent[2], accent[3], 0.7}
 
     ----------------------------------------------------
     -- Plots
     ----------------------------------------------------
-    colors["PlotLines"]            = ColorUtils.AdjustColor(accent, 0.3, 0.15, -0.45)
-    colors["PlotLinesHovered"]     = ColorUtils.AdjustColor(accent, 0.2, 0.08, -0.25)
-    colors["PlotHistogram"]        = ColorUtils.AdjustColor(accent, 0.3, 0.15, -0.45)
-    colors["PlotHistogramHovered"] = ColorUtils.AdjustColor(accent, 0.2, 0.08, -0.25)
+    colors["PlotLines"]            = tint(accent2, 0.15)
+    colors["PlotLinesHovered"]     = tint(accent2, 0.3)
+    colors["PlotHistogram"]        = tint(accent2, 0.15)
+    colors["PlotHistogramHovered"] = tint(accent2, 0.3)
 
     ----------------------------------------------------
     -- Misc
     ----------------------------------------------------
-    colors["DragDropTarget"] = ColorUtils.AdjustColor(accent, 0.1, 0)
+    colors["DragDropTarget"] = tint(accent2, 0.1)
 
     return colors
 end

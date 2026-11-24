@@ -32,6 +32,13 @@ local function signedAngleBetween(a, b)
     return Ext.Math.Atan2(cross, dotProd)
 end
 
+--- @param a vec2
+--- @param b vec2
+--- @return vec2
+local function  vectorLerp(a, b, t)
+    return {a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t}
+end
+
 --- @class PieMenuOption
 --- @field Text string
 --- @field Icon string
@@ -76,7 +83,7 @@ end
 local function getAngle(self, mousePos)
     mousePos = mousePos or getMousePos()
     local diff = {mousePos[1] - self.startPos[1], mousePos[2] - self.startPos[2]}
-    return -signedAngleBetween({1, 0}, normalize(diff)) -- clockwise 
+    return signedAngleBetween({1, 0}, normalize(diff)) 
 end
 
 --- @param self PieMenu
@@ -88,7 +95,7 @@ local function getSelectedIndex(self)
         return -1
     end
 
-    local angle = getAngle(self)
+    local angle = -getAngle(self) 
     if angle < 0 then
         angle = angle + 2 * math.pi
     end
@@ -128,7 +135,7 @@ local function createOptionFloatingButton(self, option, index)
     window.NoMove = true
     window.NoNavFocus = true
     window.AlwaysAutoResize = true
-    window.Disabled = true
+    --window.Disabled = true
     local pos = calcWindowPosition(self, index, 500 * SCALE_FACTOR)
     window:SetPos(self.startPos)
     window:SetStyle("Alpha", 0)
@@ -152,56 +159,15 @@ local function createOptionFloatingButton(self, option, index)
 end
 
 --- @param self PieMenu
-local function startPicking(self)
-    self.isPicking = true
-
-    for i, option in ipairs(self.options) do
-        createOptionFloatingButton(self, option, i)
-    end
-
-    local button = WindowManager.GetGuiColor("Button") or ColorUtils.HexToRGBA("FF977541")
-    local buttonHovered = WindowManager.GetGuiColor("ButtonHovered") or ColorUtils.HexToRGBA("FFFFA500")
-    buttonHovered[4] = 1
-    button[4] = 1
-
-    self.pickingTimer = Timer:EveryFrame(function ()
-        if self.isPicking then
-            local selectedIndex = getSelectedIndex(self)
-
-            for i, option in ipairs(self.options) do
-                local window = self.windows[i]
-                if not window.UserData.Animated and window.LastSize and window.LastSize[1] > 0 and window.LastSize[2] > 0 then
-                    window.UserData.Animated = true
-                    window.UserData.Animation = AnimateValue(90, self.startPos, calcWindowCenteredPosition(window.UserData.Pos, window.LastSize), 60, AnimationEasing.Linear,
-                        function()
-                            window:SetStyle("Alpha", 1)
-                        end,
-                        function (value, eased)
-                            window:SetStyle("Alpha", eased)
-                            window:SetPos(value)
-                        end)
-                end
-                if i == selectedIndex then
-                    window:SetColor("WindowBg", buttonHovered)
-                    window:SetColor("ModalWindowDimBg", buttonHovered)
-                else
-                    window:SetColor("WindowBg", button)
-                    window:SetColor("ModalWindowDimBg", button)
-                end
-            end
-        end
-    end)
-end
-
---- @param self PieMenu
-local function endPicking(self)
+--- @param manualInput integer|nil
+local function endPicking(self, manualInput)
     self.isPicking = false
     if self.pickingTimer then
         Timer:Cancel(self.pickingTimer)
         self.pickingTimer = nil
     end
 
-    local selectedIndex = getSelectedIndex(self)
+    local selectedIndex = manualInput or getSelectedIndex(self)
     if selectedIndex >= 0 and self.options[selectedIndex] then
         local option = self.options[selectedIndex]
         option.Callback(option, self)
@@ -215,6 +181,44 @@ local function endPicking(self)
     end
 
     self.windows = {}
+end
+
+--- @param self PieMenu
+local function startPicking(self)
+    self.isPicking = true
+
+    for i, option in ipairs(self.options) do
+        createOptionFloatingButton(self, option, i)
+    end
+
+    local button = WindowManager.GetGuiColor("Button") or ColorUtils.HexToRGBA("FF977541")
+    local buttonHovered = WindowManager.GetGuiColor("ButtonHovered") or ColorUtils.HexToRGBA("FFFFA500")
+
+    self.pickingTimer = Timer:EveryFrame(function ()
+        if not self.isPicking then return end
+        local selectedIndex = getSelectedIndex(self)
+
+        for i, option in ipairs(self.options) do
+            local window = self.windows[i]
+            if not window.UserData.Animated and window.LastSize and window.LastSize[1] > 0 and window.LastSize[2] > 0 then
+                window.UserData.Animated = true
+                window.UserData.Animation = AnimateValue(90, self.startPos, calcWindowCenteredPosition(window.UserData.Pos, window.LastSize), 60, AnimationEasing.Linear,
+                    function()
+                        window:SetPos(calcWindowCenteredPosition(window.UserData.Pos, window.LastSize))
+                        window:SetStyle("Alpha", 1)
+                    end,
+                    function (_, eased)
+                        window:SetStyle("Alpha", eased)
+                        window:SetPos(vectorLerp(self.startPos, calcWindowCenteredPosition(window.UserData.Pos, window.LastSize), eased))
+                    end)
+            end
+            if i == selectedIndex then
+                window:SetColor("WindowBg", buttonHovered)
+            else
+                window:SetColor("WindowBg", button)
+            end
+        end
+    end)
 end
 
 --- @return PieMenu

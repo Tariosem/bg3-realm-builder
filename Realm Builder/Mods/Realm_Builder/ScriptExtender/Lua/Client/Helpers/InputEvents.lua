@@ -185,6 +185,14 @@ function InputEvents.SubscribeKeyAndMouse(callback, filterKey)
             Pressed = e.Pressed,
             Modifiers = modifs,
             Repeat = e.Repeat,
+            PreventAction = function (self)
+                pcall(e.PreventAction, e)
+                self.ActionPrevented = true
+            end,
+            StopPropagation = function (self)
+                pcall(e.StopPropagation, e)
+                self.PropagationStopped = true
+            end
         }
         if not checkKeyBinding(event) then
             return
@@ -207,6 +215,15 @@ function InputEvents.SubscribeKeyAndMouse(callback, filterKey)
             Repeat = e.Clicks > 1,
             X = e.X,
             Y = e.Y,
+            CanPreventAction = e.CanPreventAction,
+            PreventAction = function (self)
+                pcall(e.PreventAction, e)
+                self.ActionPrevented = true
+            end,
+            StopPropagation = function (self)
+                self.PropagationStopped = true
+                pcall(e.StopPropagation, e)
+            end
         }
         if not checkKeyBinding(event) then
             return

@@ -21,7 +21,7 @@ local TutorialManager = {
 local color_lookup = {
     RED = {1, 0, 0, 1},
     GREEN = {0, 1, 0, 1},
-    LIGHTBLUE = {0.5, 0.5, 1, 1},
+    LIGHTBLUE = {0.7, 0.7, 1, 1},
     LIGHTGREEN = {0.5, 1, 0.5, 1},
     LIGHTRED = {1, 0.5, 0.5, 1},
     VIOLIET = {0.8, 0.4, 1, 1},
@@ -713,6 +713,9 @@ function TutorialMenu.Add(tabbar)
 
     for _, tut in ipairs(tuts) do
         makeCenterButtons(tut.Name, function()
+            if #TutorialManager.CurrentQueue > 0 then
+                TutorialManager:Stop()
+            end
             TutorialManager.CurrentQueue = {}
             for _, step in ipairs(tut.Steps) do
                 table.insert(TutorialManager.CurrentQueue, step)
