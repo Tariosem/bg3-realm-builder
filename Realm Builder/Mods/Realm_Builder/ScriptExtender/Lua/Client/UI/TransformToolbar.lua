@@ -19,6 +19,17 @@ local function registerScenery(entity)
     NearbyMap.RegisterScenery(entity)
 end
 
+--- @generic T
+--- @param keys T[]
+--- @return table<T, integer>
+local function buildLookupTable(keys)
+    local lookup = {}
+    for i, key in ipairs(keys) do
+        lookup[key] = i
+    end
+    return lookup
+end
+
 function TransformToolbar:__init()
     self.Subscriptions = {}
     self.Selecting = {}
@@ -96,15 +107,20 @@ function TransformToolbar:RegisterKeyInputEvents()
 
         if guid and guid ~= "" then
             if self.InputStates.MultiSelecting then
-                if self.Selecting[guid] then
-                    self.Selecting[guid] = nil
+                local proxies = {}
+                local selectingLookUp = buildLookupTable(self.Selecting)
+                if selectingLookUp[guid] then
+                    table.remove(self.Selecting, selectingLookUp[guid])
                 else
-                    self.Selecting[guid] = {}
+                    table.insert(self.Selecting, guid)
                 end
 
-                local proxies = {}
-                for selGuid, _ in pairs(self.Selecting) do
-                    table.insert(proxies, MovableProxy.CreateByGuid(selGuid))
+                for _, selGuid in pairs(self.Selecting) do
+                    local proxy = MovableProxy.CreateByGuid(selGuid)
+                    if proxy then
+                        table.insert(proxies, proxy)
+                    end
+                    ::continue::
                 end
 
                 RB_GLOBALS.TransformEditor:Select(proxies)
@@ -346,9 +362,7 @@ function TransformToolbar:RegisterKeyInputEvents()
         }
     }
 
-    for _, pie in ipairs(pies) do
-        pieMenu:AddOption(pie)
-    end
+    pieMenu:AddOptions(pies)
 
     ttMod:RegisterEvent("SnapPieMenu", function (e)
         if e.PreventAction then e:PreventAction() end
@@ -362,9 +376,9 @@ function TransformToolbar:RegisterKeyInputEvents()
 
     --- in case user release the modifier key while pie menu is open
     InputEvents.SubscribeKeyInput({}, function(e)
-        if not e.Event ~= "KeyUp" then return end
+        if e.Event ~= "KeyUp" then return end
         if not pieMenu:IsPicking() then return end
-        if e.Key == ttMod:GetKeyByEvent("SnapPieMenu").Key then
+        if tostring(e.Key) == tostring(ttMod:GetKeyByEvent("SnapPieMenu").Key) then
             if e.PreventAction then e:PreventAction() end
             pieMenu:End()
         end
@@ -594,11 +608,17 @@ function TransformToolbar:SetupBoxSelect()
         end
 
         if not self.InputStates.MultiSelecting then self.Selecting = {} end
+        local selectingLookUp = buildLookupTable(self.Selecting)
+
         for _, guid in pairs(guids) do
-            self.Selecting[guid] = {}
+            if selectingLookUp[guid] then
+                table.remove(self.Selecting, selectingLookUp[guid])
+            else
+                table.insert(self.Selecting, guid)
+            end
         end
 
-        for selGuid, _ in pairs(self.Selecting) do
+        for _, selGuid in ipairs(self.Selecting) do
             if self.Ignore["Character"] and EntityHelpers.IsCharacter(selGuid) then
                 goto continue
             end

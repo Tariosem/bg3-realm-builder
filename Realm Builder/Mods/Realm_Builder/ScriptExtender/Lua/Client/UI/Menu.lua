@@ -99,7 +99,8 @@ function RealmBuilderMainMenu:RegisterEvents()
             VisualHelpers.RegisterVisual(pick)
             if pick.Scenery then
                 vT = VisualTab.CreateByEntity(pick, pick.Scenery.Uuid, "Scenery"):Render()
-            else
+            elseif pick.Construction then
+                vT = VisualTab.CreateByEntity(pick, pick.Construction.InstanceId, "Construction"):Render()
                 --_D(pick:GetAllComponents())
             end
         end
@@ -121,7 +122,7 @@ function RealmBuilderMainMenu:RenderBrowserMenu()
                 browser:Close()
             end
         end
-        targetBrowser:Toggle()  
+        targetBrowser:Toggle() 
     end
 
 

@@ -21,19 +21,6 @@ local function LoadVisualPresetData()
     end
 end
 
-local function UpdateVisualPresetDataFromServer(data)
-    for templateName, presets in pairs(data) do
-        if not ClientVisualPresetData[templateName] then
-            ClientVisualPresetData[templateName] = {}
-        end
-        for presetName, presetData in pairs(presets) do
-            if not ClientVisualPresetData[templateName][presetName] then
-                ClientVisualPresetData[templateName][presetName] = presetData
-            end
-        end
-    end
-end
-
 local function ClearOriginalVisualData(templateName)
     if templateName then
         ClientOriginalVisualData[templateName] = nil
@@ -170,10 +157,12 @@ end
 --- @param uuid GUIDSTRING?
 --- @param displayName string?
 function VisualTab.CreateByEntity(entity, uuid, displayName)
-    if entity.Scenery then
+    if entity.Scenery or entity.Construction then
         displayName = entity.Visual and entity.Visual.Visual and
             RBStringUtils.GetLastPath(entity.Visual.Visual.VisualResource.SourceFile) or "Unknown Scenery"
         uuid = entity.Scenery.Uuid
+    else
+        
     end
 
     --- @diagnostic disable-next-line

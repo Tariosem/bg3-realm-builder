@@ -115,10 +115,6 @@ function TreeList:Collapsed()
         self.rootTable:Destroy()
         self.rootTable = nil
     end
-    if self.OtherPanel then
-        self.OtherPanel:Destroy()
-        self.OtherPanel = nil
-    end
     if self.topBar then
         self.topBar:Destroy()
         self.topBar = nil
@@ -138,8 +134,13 @@ function TreeList:Destroy()
 end
 
 function TreeList:RenderTopBar()
-    self.OtherPanel = self.panel:AddTree("Others")
-    self:RenderCustomTopBar(self.OtherPanel)
+    local customPopup = self.panel:AddPopup("TreeListCustomTopbar")
+    local customPopupButton = self.panel:AddSelectable("Filter Settings##" .. self.label .. "TopBarSelectable")
+    self:RenderCustomTopBar(customPopup)
+    customPopupButton.OnClick = function()
+        customPopupButton.Selected = false
+        customPopup:Open()
+    end
     local rightA, leftA, topbar = ImguiElements.AddRightAlignCell(self.panel)
 
     self.topBar = topbar
@@ -703,6 +704,7 @@ function TreeList:SetUpLeaf(selectable, key)
 
     selectable.UserData.UserOnClick = selectable.OnClick or emptyFunc
     selectable.OnClick = self.SelectableOnClick
+    selectable.OnDoubleClick = self.SelectableOnDoubleClick
 
     self:SetupDragAndDrop(selectable, key)
 end
@@ -713,16 +715,18 @@ local expandUV = RB_ICON_UV01[icons.Tree_Expanded]
 
 function TreeList:SetupSelectableFns()
     local lastSelectedKey = nil
-    self.SelectableOnClick = RBUtils.DoubleClick(function (sel)
+    self.SelectableOnClick = function (sel)
         lastSelectedKey = lastSelectedKey == sel.UserData.Key and nil or sel.UserData.Key
         self:SelectLogic(sel.UserData.Key, self.tree:GetParentKey(sel.UserData.Key))
         self:OnSelect()
         sel.UserData.UserOnClick(sel)
-    end, function (e)
+    end
+
+    self.SelectableOnDoubleClick = function (e)
         if e.UserData and e.UserData.Key and e.UserData.Key == lastSelectedKey then
             self:SetupRenameInput(e.UserData.Key, e.Label)
         end
-    end)
+    end
 
     self.TreeUpdateLabel = function(sel)
         local key = sel.UserData and sel.UserData.Key
@@ -780,6 +784,7 @@ function TreeList:SetUpTree(tree, key)
     tree.UserData.UserOnClick = tree.OnClick or emptyFunc
 
     tree.OnClick = self.SelectableOnClick
+    tree.OnDoubleClick = self.SelectableOnDoubleClick
 
     tree.UserData.Collapse = self.TreeCollapse
     tree.UserData.Expand = self.TreeExpand
