@@ -695,7 +695,6 @@ function TreeList:SetUpLeaf(selectable, key)
     selectable.UserData.Key = key
     selectable.UserData.IsLeaf = true
 
-
     if self.recordedSelectedItems[key] then
         selectable.Selected = true
     else

@@ -256,6 +256,7 @@ function TransformToolbar:RegisterKeyInputEvents()
 
     local div = Ext.Math.Div
     local add = Ext.Math.Add
+    local sub = Ext.Math.Sub
 
     --- @type PieMenuOption[]
     local pies = {
@@ -321,7 +322,7 @@ function TransformToolbar:RegisterKeyInputEvents()
                 local cursor = getCursor()
                 if not cursor then return end
                 local selection = getSelection()
-                local center = {0, 0, 0}
+                local center = {0, 0, 0} --[[@as number[] ]]
 
                 --- @type table<RB_MovableProxy, vec3>
                 local selectionPos = {}
@@ -329,13 +330,13 @@ function TransformToolbar:RegisterKeyInputEvents()
                 for _, proxy in pairs(selection) do
                     local pos = proxy:GetWorldTranslate()
                     selectionPos[proxy] = pos
-                    center = add(center, pos)
+                    center = add(center, pos) --[[@as number[] ]]
                 end
 
-                center = div(center, #selection)
+                center = div(center, #selection) --[[@as number[] ]]
 
                 for proxy, pos in pairs(selectionPos) do
-                    offsets[proxy] = pos - center
+                    offsets[proxy] = sub(pos, center)
                 end
 
                 local cursorPos = cursor:GetWorldTranslate()

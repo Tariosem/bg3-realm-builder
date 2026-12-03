@@ -112,6 +112,7 @@ function RealmBuilderMainMenu:RegisterEvents()
     end)
 end
 
+--- @type PieMenu
 local pieMenu = Ext.Require("Client/UI/Elements/Custom/PieMenu.lua").new("Browsers") --[[@as PieMenu]]
 function RealmBuilderMainMenu:RenderBrowserMenu()
     

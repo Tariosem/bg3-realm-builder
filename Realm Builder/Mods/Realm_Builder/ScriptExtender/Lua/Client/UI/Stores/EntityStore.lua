@@ -759,10 +759,12 @@ function EntityStore:Filter(tags, group, note)
         end
     end
 
+    if not note or note == "" then return candiates end
+
     for guid in pairs(candiates) do
         local data = EntityDatas[guid]
-        if note and note ~= "" and data.Note and not string.find(data.Note, note) then
-            candiates[guid] = nil
+        if not (data.Note and data.Note ~= "" and string.find(data.Note, note)) then
+           candiates[guid] = nil
         end
     end
 

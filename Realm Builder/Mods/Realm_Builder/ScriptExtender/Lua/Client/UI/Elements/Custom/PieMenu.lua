@@ -8,36 +8,8 @@ end
 --- @param a vec2
 --- @param b vec2
 --- @return vec2
-local add = function (a, b)
-    return {a[1] + b[1], a[2] + b[2]}
-end
-
---- @param v vec2
---- @return number
-local length = function (v)
-    return math.sqrt(dot(v, v))
-end
---- @param v vec2
---- @return vec2
-local normalize = function (v)
-    local len = length(v)
-    if len == 0 then
-        return {0, 0}
-    end
-    return {v[1] / len, v[2] / len}
-end
-
-local nearZero = function (a)
-    return math.abs(a) < EPSILON
-end
-
---- @param a vec2
---- @param b vec2
---- @return number
-local function signedAngleBetween(a, b)
-    local cross = a[1] * b[2] - a[2] * b[1]
-    local dotProd = dot(a, b)
-    return Ext.Math.Atan2(cross, dotProd)
+local sub = function (a, b)
+    return {a[1] - b[1], a[2] - b[2]}
 end
 
 --- @param a vec2
@@ -62,7 +34,7 @@ end
 
 --- @class PieMenu
 --- @field options PieMenuOption[]
---- @field optionWindows PieMenuOptionWindow[]
+--- @field windows PieMenuOptionWindow[]
 --- @field circleWindow ExtuiWindow
 --- @field isPicking boolean
 --- @field pickingTimer any
@@ -88,24 +60,20 @@ local function getMousePos()
     return {pos[1], pos[2]}
 end
 
---- @param self PieMenu
---- @return number
-local function getAngle(self, mousePos)
-    mousePos = mousePos or getMousePos()
-    local diff = {mousePos[1] - self.startPos[1], mousePos[2] - self.startPos[2]}
-    return signedAngleBetween({1, 0}, normalize(diff))
-end
 
 --- @param self PieMenu
 --- @return integer
 local function getSelectedIndex(self)
     local mousePos = getMousePos()
 
-    if math.abs(mousePos[1] - self.startPos[1]) <= self.innerRadius and math.abs(mousePos[2] - self.startPos[2]) <= self.innerRadius then
+    local dx = mousePos[1] - self.startPos[1]
+    local dy = mousePos[2] - self.startPos[2]
+
+    if dx * dx + dy * dy < self.innerRadius * self.innerRadius then
         return -1
     end
 
-    local rawAngle = -getAngle(self, mousePos)
+    local rawAngle = -Ext.Math.Atan2(dy, dx)
     self.lastAngle = rawAngle
     local angle = rawAngle + self.segmentAngle / 2
     if angle < 0 then
@@ -117,17 +85,6 @@ local function getSelectedIndex(self)
     end
     local index = math.floor(angle / self.segmentAngle)
     return index % numOptions + 1
-end
-
---- @param center vec2
---- @param radius number 
---- @param angle number
---- @return vec2
-local function calcRadiusPosition(center, radius, angle)
-    return {
-        center[1] + radius * math.cos(angle),
-        center[2] + radius * math.sin(-angle)
-    }
 end
 
 --- @param self PieMenu
@@ -187,29 +144,44 @@ local function createOptionFloatingButton(self, option, index)
     t.SameLine = true
 
     WindowManager.ApplyGuiParams(window)
-    table.insert(self.optionWindows, window)
+    table.insert(self.windows, window)
+end
+
+local function createFloatingTitle(self)
+    local titleWindow = propWindow("PieMenuTitle_" .. self.uuid)
+    titleWindow.NoBackground = true
+    titleWindow.AlwaysAutoResize = false
+    titleWindow:AddText(self.title):SetColor("Text", {1, 1, 1, 1})
+    return titleWindow
 end
 
 --- @param self PieMenu
 local function drawRing(self)
+    local scale = self.scale or 1
+    local minorR = self.innerRadius * 0.8
+    local majorR = self.innerRadius
+    local majorD = majorR * 2 * scale
+    local startPos = self.startPos
+    local center = {majorR, majorR}
+
     local window = propWindow("PieMenuRing_" .. self.uuid)
     window.NoBackground = true
     window.NoCollapse = true
     window.NoFocusOnAppearing = true
     window.NoDecoration = true
-    local draw = window:AddCustomDraw()
+    window.AlwaysAutoResize = true
+
+    local draw = window:AddCustomDraw({majorD, majorD})
     local drawList = draw:CreateDrawList()
-    local minorR = self.innerRadius * 0.8
-    local majorR = self.innerRadius
-    local startPos = self.startPos
-    draw.Size = {majorR * 2, majorR * 2}
+    
+    local mul = function (a, b)
+        return {a[1] * b, a[2] * b}
+    end
 
-    window:SetPos({startPos[1] - majorR, startPos[2] - majorR})
-    --window:SetSize({majorR * 2, majorR * 2})
-    drawList:Circle({majorR * 2, majorR * 2}, minorR * 2, 0)
-    drawList:Circle({majorR * 2, majorR * 2}, majorR * 2, 0)
-
-    window.NoMouseInputs = true
+    window:SetPos(sub(startPos, mul(center, scale)))
+    window:SetSize({majorD, majorD})
+    drawList:Circle(center, majorR, 0)
+    drawList:Circle(center, minorR, 0)
 
     return window
 end
@@ -217,8 +189,11 @@ end
 --- @param self PieMenu
 local function drawRingSegment(self)
     local segmentAngle = self.segmentAngle
+    local scale = self.scale or 1
     local minorR = self.innerRadius * 0.8
     local majorR = self.innerRadius
+    local majorD = self.innerRadius * 2 * scale
+    local pointerAngle = self.lastAngle
 
     if self.segmentDraw then
         self.segmentDraw:Destroy()
@@ -226,42 +201,21 @@ local function drawRingSegment(self)
     end
 
     if self.lastSelectedIndex <= 0 then return end
+    if not self.circleWindow.AddCustomDraw then return end
+    if not pointerAngle then return end
 
     local draw = self.circleWindow:AddCustomDraw()
     self.segmentDraw = draw
-    draw.PositionOffset = {0, -majorR * 2}
+    draw.PositionOffset = {0, -majorD - 4 * SCALE_FACTOR}
     local drawList = draw:CreateDrawList()
 
-    local segments = math.ceil(8 * SCALE_FACTOR)
-    local angleStart = (self.lastAngle or -getAngle(self)) + segmentAngle / 2
+    local angleStart = pointerAngle + segmentAngle / 2
     local angleEnd = angleStart - segmentAngle
-    local angleStep = (angleEnd - angleStart) / segments
+    local thickness = majorR - minorR
 
-    local center = {majorR * 2, majorR * 2}
-    
-    local angle = angleStart
-
-    local points = {
-        calcRadiusPosition(center, minorR * 2, angle),
-        calcRadiusPosition(center, majorR * 2, angle)
-    }
-    local indices = {}
-
-    for _ = 1, segments do
-        angle = angle + angleStep
-
-        table.insert(points, calcRadiusPosition(center, minorR * 2, angle))
-        table.insert(points, calcRadiusPosition(center, majorR * 2, angle))
-
-        for _, index in ipairs({0, 1, 3, 2}) do
-            table.insert(indices, #points - index)
-        end
-    end
-
+    drawList:SetThickness(thickness)
     drawList:SetColor(WindowManager.GetGuiColor("ButtonHovered") or ColorUtils.HexToRGBA("FFCB8605"))
-    for i=1,#indices,4 do
-       drawList:Quad(points[indices[i]], points[indices[i + 1]], points[indices[i + 2]], points[indices[i + 3]], true)
-    end
+    drawList:Arc({majorR, majorR}, minorR + thickness / 2, -angleStart, -angleEnd)
 end
 
 --- @param self PieMenu
@@ -279,20 +233,17 @@ local function endPicking(self, manualInput)
         option.Callback(option, self)
     end
 
-    for _, window in ipairs(self.optionWindows) do
-        if window.UserData.Animation then
+    for _, window in ipairs(self.windows) do
+        if window.UserData and window.UserData.Animation then
             window.UserData.Animation:Stop()
         end
         window:Destroy()
     end
 
-    if self.circleWindow then
-        self.circleWindow:Destroy()
-        self.circleWindow = nil
-        self.segmentDraw = nil
-    end
+    self.circleWindow = nil
+    self.segmentDraw = nil
 
-    self.optionWindows = {}
+    self.windows = {}
 end
 
 --- @param self PieMenu
@@ -304,6 +255,9 @@ local function startPicking(self)
     end
 
     self.circleWindow = drawRing(self)
+    table.insert(self.windows, self.circleWindow)
+    local titleWindow = createFloatingTitle(self)
+    table.insert(self.windows, titleWindow)
 
     local button = WindowManager.GetGuiColor("Button") or ColorUtils.HexToRGBA("FF6B532F")
     local buttonHovered = WindowManager.GetGuiColor("ButtonHovered") or ColorUtils.HexToRGBA("FFCB8605")
@@ -317,7 +271,7 @@ local function startPicking(self)
         self.lastAngle = nil
 
         for i, option in ipairs(self.options) do
-            local window = self.optionWindows[i]
+            local window = self.windows[i]
             if not window.UserData.Animated and window.LastSize and window.LastSize[1] > 0 and window.LastSize[2] > 0 then
                 window.UserData.Animated = true
                 window.UserData.Animation = AnimateValue(90, self.startPos, calcWindowCenteredPosition(window.UserData.Pos, window.LastSize), 60, AnimationEasing.Linear,
@@ -336,23 +290,27 @@ local function startPicking(self)
                 window:SetColor("WindowBg", button)
             end
         end
-
-        
+        titleWindow:SetPos({
+            self.circleWindow.LastPosition[1] - titleWindow.LastSize[1] / 2 + self.circleWindow.LastSize[1] / 2,
+            self.circleWindow.LastPosition[2] - titleWindow.LastSize[2]
+        })
     end)
 end
 
 --- @return PieMenu
 function PieMenu.new(title)
+    --- @type PieMenu
     local self = {
         title = title or "Pie Menu",
         options = {},
-        optionWindows = {},
+        windows = {},
         isPicking = false,
         pickingTimer = nil,
         startPos = {0, 0},
         segmentAngle = 0,
-        innerRadius = 100 * SCALE_FACTOR,
+        innerRadius = 60 * SCALE_FACTOR,
         uuid = RBUtils.Uuid_v4(),
+        scale = (Ext.IMGUI.GetViewportSize()[2] / 1610)
     }
 
     --- @param option PieMenuOption

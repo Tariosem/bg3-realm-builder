@@ -168,7 +168,7 @@ function IconBrowser:RenderTagsFilter(parent)
         end)
     end
 
-    --- @param tableRow ExtuiTreeParent
+    --- @param tableRow ExtuiTableRow
     --- @param tag string
     --- @return fun()
     local function renderTagEntry(tableRow, tag)
@@ -178,10 +178,9 @@ function IconBrowser:RenderTagsFilter(parent)
         end
         local parent = tableRow:AddCell()
         local hasIcon = tagIcons[tag]
-        local icon = {} --[[@as ExtuiImageButton]]
+        local icon = nil --[[@as ExtuiImageButton?]]
         if hasIcon then
             icon = parent:AddImageButton("##" .. tag .. "IconButton", hasIcon, IMAGESIZE.FRAME)
-            setupImageFunc(icon)
         end
 
         local selection = parent:AddSelectable(tag .. " (" .. cnt .. ")")
@@ -189,13 +188,24 @@ function IconBrowser:RenderTagsFilter(parent)
         selection.DontClosePopups = true
         selection.AllowItemOverlap = true
 
+        if icon then
+            icon.OnHoverEnter = function ()
+                selection.Highlight = true
+            end
+            icon.OnHoverLeave = function ()
+                selection.Highlight = false
+            end
+        end
+
         local eles = { selection, icon }
 
         local function updateState()
             selection.Selected = browser.selectedTags[tag] ~= nil
             local alpha = browser.excludeTags[tag] and 0.5 or 1
             selection:SetStyle("Alpha", alpha)
-            icon.Tint = {1, 1, 1, alpha}
+            if icon then
+                icon.Tint = {1, 1, 1, alpha}
+            end
         end
 
         local function toggleEntry(onTable, offTable)

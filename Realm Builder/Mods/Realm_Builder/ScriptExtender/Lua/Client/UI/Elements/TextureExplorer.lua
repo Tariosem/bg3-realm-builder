@@ -1,13 +1,20 @@
 local defaultPath = ""
 local renderFolder --[[@type fun(parent: ExtuiTreeParent, path: string[], setter:fun(newValue: FixedString), pathUpdater:fun(newPath: string[])): table<string, ExtuiGroup[]>]]
 
+--- @class popupItemGroupUserData
+--- @field Image ExtuiImageButton
+--- @field Selectable ExtuiSelectable
+
+--- @class popupItemGroup : ExtuiGroup
+--- @field UserData popupItemGroupUserData
+
 --- @param parent ExtuiTreeParent
 --- @param label string
 --- @param icon string
 --- @param onclick function
---- @return ExtuiGroup
+--- @return popupItemGroup
 local function renderPopupItem(parent, label, icon, onclick)
-    local group = parent:AddGroup("##" .. label)
+    local group = parent:AddGroup("##" .. label) --[[@as popupItemGroup]]
     local imgBtn = group:AddImageButton("##" .. label, icon, IMAGESIZE.FRAME)
     StyleHelpers.ApplyBorderlessImageButtonStyle(imgBtn)
     local selectable = group:AddSelectable(label)

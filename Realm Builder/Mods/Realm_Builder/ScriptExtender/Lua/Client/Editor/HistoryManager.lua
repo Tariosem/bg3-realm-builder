@@ -26,9 +26,10 @@ end
 function HistoryManager:Undo()
     local command = table.remove(self.UndoStack)
     if command then
-        local ok = pcall(command.Undo(), command)
+        local ok, err = pcall(command.Undo(), command)
         if not ok then
             Error("Undo failed: " .. command.Description)
+            Error(err)
         elseif command.Description then
             Debug("Undo: " .. command.Description)
         end
@@ -39,9 +40,10 @@ end
 function HistoryManager:Redo()
     local command = table.remove(self.RedoStack)
     if command then
-        local ok = pcall(command.Redo(), command)
+        local ok, err = pcall(command.Redo(), command)
         if not ok then
             Error("Redo failed: " .. command.Description)
+            Error(err)
         elseif command.Description then
             Debug("Redo: " .. command.Description)
         end
