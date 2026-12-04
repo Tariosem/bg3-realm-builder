@@ -69,7 +69,7 @@ local function getSelectedIndex(self)
     local dx = mousePos[1] - self.startPos[1]
     local dy = mousePos[2] - self.startPos[2]
 
-    if dx * dx + dy * dy < self.innerRadius * self.innerRadius then
+    if dx * dx + dy * dy < self.innerRadius * self.innerRadius * self.scale * self.scale then
         return -1
     end
 
@@ -180,8 +180,8 @@ local function drawRing(self)
 
     window:SetPos(sub(startPos, mul(center, scale)))
     window:SetSize({majorD, majorD})
-    drawList:Circle(center, majorR, 0)
-    drawList:Circle(center, minorR, 0)
+    drawList:Circle(center, majorR)
+    drawList:Circle(center, minorR)
 
     return window
 end
@@ -206,7 +206,7 @@ local function drawRingSegment(self)
 
     local draw = self.circleWindow:AddCustomDraw()
     self.segmentDraw = draw
-    draw.PositionOffset = {0, -majorD - 4 * SCALE_FACTOR}
+    draw.PositionOffset = {0, -majorD - 4 * SCALE_FACTOR} -- padding
     local drawList = draw:CreateDrawList()
 
     local angleStart = pointerAngle + segmentAngle / 2

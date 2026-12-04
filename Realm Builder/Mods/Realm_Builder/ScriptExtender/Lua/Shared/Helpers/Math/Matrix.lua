@@ -80,6 +80,15 @@ function Matrix.__tostring(a)
     matStr = matStr .. ")"
     return matStr
 end
+
+function Matrix.__eq(a, b, eps)
+    eps = eps or EPSILON
+    if #a ~= #b then return false end
+    for i = 1, #a do
+        if math.abs(a[i] - b[i]) > eps then return false end
+    end
+    return true
+end
    
 ---@param tbl number[]
 ---@return Matrix

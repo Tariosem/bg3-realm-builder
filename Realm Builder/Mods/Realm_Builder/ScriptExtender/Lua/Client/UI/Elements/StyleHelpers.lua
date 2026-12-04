@@ -189,3 +189,11 @@ function StyleHelpers.ApplyBorderlessImageButtonStyle(imgBtn, tooltipText)
     imgBtn:SetColor("ButtonHovered", { 0, 0, 0, 0 })
     imgBtn:SetColor("ButtonActive", { 0, 0, 0, 0 })
 end
+
+--- @param extui ExtuiStyledRenderable
+function StyleHelpers.SetAllPaddingToZero(extui)
+    extui:SetStyle("WindowPadding", 0, 0)
+    extui:SetStyle("FramePadding", 0, 0)
+    extui:SetStyle("CellPadding", 0, 0)
+    extui:SetStyle("ItemSpacing", 0, 0)
+end

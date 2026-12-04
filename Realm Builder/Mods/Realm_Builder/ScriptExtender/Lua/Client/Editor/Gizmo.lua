@@ -49,12 +49,10 @@ function TransformGizmo:__init()
     self.Operator = TransformOperator.new(self)
     self.Subscriptions = {}
     self.Timers = {}
-    self.SlowDown = false
 
     self.Step = 1.0
 
-    self.InputStates = {
-    }
+    self.InputStates = {}
 
     local inputStateRef = InputEvents.GetGlobalInputStatesRef()
     setmetatable(self.InputStates, {
@@ -514,38 +512,38 @@ end
 
 local lastDraw = 0
 
+function TransformGizmo:PickRotationAxis(cnt, pickerAxes)
+    cnt = cnt or RBTableUtils.CountMap(self.SelectedAxis)
+    pickerAxes = pickerAxes or self.Picker:GetAxes()
+    local axis = Vec3.new({0, 0, 0})
+    if cnt == 1 or cnt == 2 then
+        for a, _ in pairs(self.SelectedAxis) do
+            axis = pickerAxes[a]
+            break
+        end
+    elseif cnt == 3 then
+        axis = self.cachedCameraForward or CameraHelpers.GetCameraForward()
+    else
+        Warning("Gizmo:GetHit: Invalid axis count for rotation: " .. tostring(cnt))
+    end
+    self.cachedRotationAxis = axis
+    return axis
+end
+
 --- @param ray Ray
---- @return Hit, Vec3
+--- @return Hit
 function TransformGizmo:GetHit(ray)
     local cnt = RBTableUtils.CountMap(self.SelectedAxis or {})
     if cnt == 0 then
         Debug("Gizm:GetHit: No Axis ")
-        return Hit.new(self.Picker.Position, nil, 0, nil), Vec3.new { 0, 0, 0 }
+        return Hit.new(self.Picker.Position, nil, 0, nil)
     end
 
     local hit = nil
     local pickerAxes = self.Picker:GetAxes()
     local axis = nil
     if self.ActiveMode == "Rotate" then
-        if cnt == 1 or cnt == 2 then
-            for a, _ in pairs(self.SelectedAxis) do
-                axis = pickerAxes[a]
-                break
-            end
-            if not axis then
-                Warning("Gizmo:GetHit: Failed to get axis vector for rotation")
-                return Hit.new(self.Picker.Position, nil, 0, nil), Vec3.new { 0, 0, 0 }
-            end
-        elseif cnt == 3 then
-            axis = self.cachedCameraForward or CameraHelpers.GetCameraForward()
-            if not axis then
-                Warning("Gizmo:GetHit: Failed to get camera forward for 3-axis rotation")
-                return Hit.new(self.Picker.Position, nil, 0, nil), Vec3.new { 0, 0, 0 }
-            end
-        else
-            Warning("Gizmo:GetHit: Invalid axis count for rotation: " .. tostring(cnt))
-            return Hit.new(self.Picker.Position, nil, 0, nil), Vec3.new { 0, 0, 0 }
-        end
+        axis = self:PickRotationAxis(cnt, pickerAxes)        
 
         hit = self.Picker:HitPlaneByNormal(ray, axis)
         --- @diagnostic disable-next-line
@@ -565,7 +563,7 @@ function TransformGizmo:GetHit(ray)
         elseif cnt == 2 then
             hit = self.Picker:HitPlaneByAxes(ray, self.SelectedAxis)
         elseif cnt == 3 then
-            local normal = CameraHelpers.GetCameraForward()
+            local normal = self.cachedCameraForward or CameraHelpers.GetCameraForward()
             if self.StartHit then
                 hit = ray:IntersectPlane(self.StartHit.Position, normal, true)
             else
@@ -573,7 +571,7 @@ function TransformGizmo:GetHit(ray)
             end
         else
             Warning("Gizmo:GetHit: Invalid axis count for translation/scale: " .. tostring(cnt))
-            return Hit.new(self.Picker.Position, nil, 0, nil), Vec3.new { 0, 0, 0 }
+            return Hit.new(self.Picker.Position, nil, 0, nil)
         end
     end
 
@@ -589,13 +587,17 @@ function TransformGizmo:GetHit(ray)
     end
 
     if not hit or not hit.Position then
-        return Hit.new(self.Picker.Position, nil, 0, nil), Vec3.new { 0, 0, 0 }
+        return Hit.new(self.Picker.Position, nil, 0, nil)
     end
 
-    return hit, axis or Vec3.new { 0, 0, 0 }
+    return hit
 end
 
-local function CalcRotationChange(startDir, dir, axis, origin)
+--- @param startDir Vec3
+--- @param dir Vec3
+--- @param axis Vec3
+--- @return number radians
+local function signedAngleBetween(startDir, dir, axis)
     local angle = Ext.Math.Angle(startDir, dir)
 
     local cross = startDir:Cross(dir)
@@ -624,7 +626,7 @@ end
 --- @param ray Ray
 --- @return Vec3|QuatInfo|nil
 function TransformGizmo:GetDelta(ray)
-    local hit, axis = self:GetHit(ray)
+    local hit = self:GetHit(ray)
     if not hit or not hit.Position then return nil end
     local startHit = self.StartHit
     if not startHit then
@@ -641,10 +643,10 @@ function TransformGizmo:GetDelta(ray)
         local startDir = (startHit.Position - gizmoOrigin):Normalize()
         local dir = (hit.Position - gizmoOrigin):Normalize()
 
-        local axisVec = axis
+        local axisVec = self.cachedRotationAxis or self:PickRotationAxis()
 
-        -- current raw angle (radians) between startDir and dir around axisVec
-        local curAngle = CalcRotationChange(startDir, dir, axisVec, gizmoOrigin)
+        -- current signed angle (radians) between startDir and dir around axisVec
+        local curAngle = signedAngleBetween(startDir, dir, axisVec)
 
         self._rotLastAngle = self._rotLastAngle or curAngle
         self._rotAccum = self._rotAccum or 0
@@ -683,67 +685,273 @@ end
 
 --#endregion math
 
+--#region rotation visualizations
+
+local tau = math.pi * 2
+
+--- @param p Vec4
+--- @param mvp Matrix
+--- @param screenWH Vec2
+--- @return Vec2
+local function project(p, mvp, screenWH)
+    local clipPos = Ext.Math.Mul(mvp, p)
+
+    if clipPos[4] == 0 then
+        return {0, 0}
+    end
+
+    local ndcPos = Ext.Math.Div(clipPos, clipPos[4])
+
+    local screenX = ((ndcPos[1] + 1) / 2) * screenWH[1]
+    local screenY = ((1 - ndcPos[2]) / 2) * screenWH[2]
+
+    return {screenX, screenY}
+end
+
+local function pointOnCircle(radius, rad)
+    return {
+        radius * math.cos(-rad),
+        0,
+        radius * math.sin(-rad),
+        1
+    }
+end
+
+local function isEqualMat(a, b, eps)
+    if #a ~= #b then return false end
+    local abs = math.abs
+    for i, ai in ipairs(a) do
+        if abs(ai - b[i]) > eps then return false end
+    end
+    return true
+end
+
+local baseCircleColor = ColorUtils.HexToRGBA("67989898")
+local colorOffset = {0, 0, 0.01}
+local radius = 0.6
+
+function TransformGizmo:BuildRotatePointer(cameraHandle)
+    local win = self.circleWindow
+    if not win then
+        win = Ext.IMGUI.NewWindow("GizmoCircleWindow" .. (self.Guid or RBUtils.Uuid_v4()))
+        win.NoBackground = true
+        win.NoMouseInputs = true
+        win.NoDecoration = true
+        win:SetPos({0, 0})
+        win:SetSize(Ext.IMGUI.GetViewportSize())
+        StyleHelpers.SetAllPaddingToZero(win)
+        self.circleWindow = win
+    end
+
+    local segments = math.max(8, math.floor(64 / self.Visualizer.Scale[1] * SCALE_FACTOR))
+
+    local mul = Ext.Math.Mul
+    self._circleSegments = segments
+    self._circleModel = mul(self._circleTR, Ext.Math.BuildScale(self.Visualizer.Scale))
+
+    local model = self._circleModel --[[@as Matrix]]
+    local camera = cameraHandle.Camera --[[@as CameraComponent]]
+    local controller = camera.Controller
+
+    local view = controller.Camera.ViewMatrix
+    local proj = controller.Camera.ProjectionMatrix
+    local mvp = mul(proj, mul(view, model)) --[[@as Matrix]]
+    local screenWH = Ext.IMGUI.GetViewportSize()
+    local angleStep
+
+    self._circleCenter, self._circlePoints = (function ()
+        local center = {0, 0, 0, 1}
+        local points = {}
+
+        angleStep = tau / segments
+        local a = self._startOffsetFromX -- index start from
+
+        points[1] = project(pointOnCircle(radius, a), mvp, screenWH)
+        for i=2,segments do
+            a = a + angleStep
+            points[i] = project(pointOnCircle(radius, a), mvp, screenWH)
+        end
+        points[segments + 1] = {points[1][1], points[1][2]}
+
+        return project(center, mvp, screenWH), points
+    end)()
+
+    self._lastMvp = mvp
+    self._circleAngleStep = angleStep
+end
+
+--- @param o TransformGizmo
+--- @param selectedAxis table<TransformAxis, boolean>
+--- @return vec4 activeLineColor, vec4 startLineColor
+local function getActiveLineColorAndStartLineColor(o, selectedAxis)
+    local selectedAxisName = "X"
+
+    for axisName in pairs(selectedAxis) do
+        selectedAxisName = axisName
+        break
+    end
+
+    return o.Visualizer:GetHighlightColor(selectedAxisName), ColorUtils.AdjustColor(o.Visualizer:GetDefaultColor(selectedAxisName), 0, -0.1)
+end
+
+function TransformGizmo:VisualizeRotatePointer(angle)
+    local camera = RBGetCamera()
+    if not camera then return end
+
+    local view = camera.Camera.Controller.Camera.ViewMatrix
+    if not isEqualMat(view, self._lastView or {}, 0) then
+        self:BuildRotatePointer(camera)
+    end
+    self._lastView = view
+
+    local mvp = self._lastMvp
+    local angleStep = self._circleAngleStep
+    local segements = self._circleSegments
+    local screenWH = Ext.IMGUI.GetViewportSize()
+    local sign = Ext.Math.Sign(angle)
+    local absAngle = math.abs(angle)
+    local rounds = math.floor(absAngle / (math.pi * 2))
+    local startAng = self._startOffsetFromX
+    local offset = sign * (absAngle - rounds * math.pi * 2)
+    local curAngle = startAng + offset
+    local endIdx = (offset < 0 and offset + tau or offset) / angleStep + 1
+
+    local da = 0.1
+    local trailColor = rounds == 0 and {0, 0, 0, 0} or ColorUtils.AdjustColor(baseCircleColor, 0, 0, da * rounds)
+    local activeColor = ColorUtils.AdjustColor(baseCircleColor, 0, 0, da * (rounds + 1))
+
+    local activeLineColor, startLineColor = getActiveLineColorAndStartLineColor(self, self.SelectedAxis)
+
+    --_P("Start Ang  :" .. math.deg(startAng))
+    --_P("Offset Ang :" .. math.deg(offset))
+    --_P("Comp Ang   :" .. math.deg(offset < 0 and offset + tau or offset))
+
+    --_P("Start Idx  :" .. 1)
+    --_P("End   Idx  :" .. endIdx)
+
+    local circleStart = self._circlePoints[1]
+    local circleEnd = project(pointOnCircle(radius, curAngle), mvp, screenWH)
+    local circlePoints = self._circlePoints
+    local circleCenter = self._circleCenter  
+
+    local k = math.floor(endIdx + EPSILON)
+    k = math.max(0, math.min(segements, k))
+
+    local incArc = {}
+    for i = 1, k do incArc[#incArc+1] = circlePoints[i] end
+    incArc[#incArc+1] = circleEnd
+
+    --_P("Inc arc")
+    --local out = ""
+    --for i = 1, k do
+    --    out = out .. i .. " "
+    --end
+    --_P(out)
+    --out = ""
+
+    local compArc = { circleEnd }
+    for i = k + 1, segements + 1 do compArc[#compArc+1] = circlePoints[i] end
+
+    --_P("Comp arc")
+    --for i = k + 1, segements + 1 do
+    --    out = out .. i .. " "
+    --end
+    --_P(out)
+
+    local activeArc, trailArc
+    if sign >= 0 then -- clockwise
+        activeArc = incArc
+        trailArc  = compArc
+    else
+        activeArc = compArc
+        trailArc  = incArc
+    end
+
+    local win = self.circleWindow
+
+    if win.Children and #win.Children > 0 then
+        ImguiHelpers.DestroyAllChildren(win)
+    end
+
+    local customDraw = win:AddCustomDraw(Ext.IMGUI.GetViewportSize())
+
+    local draw = customDraw:CreateDrawList()
+
+    local function div(v, d)
+        return {v[1] / d, v[2] / d}
+    end
+
+    local activeVertices = { circleCenter, table.unpack(activeArc) }
+    local trailVertices = { circleCenter, table.unpack(trailArc) }
+
+    local scale = screenWH[2] / 1610
+    circleCenter = div(circleCenter, scale)
+    circleStart  = div(circleStart, scale)
+    circleEnd    = div(circleEnd, scale)
+    for i,vec in pairs(activeVertices) do
+        activeVertices[i] = div(vec, scale)
+    end
+    for i,vec in pairs(trailVertices) do
+        trailVertices[i] = div(vec, scale)
+    end
+
+    --activeColor = {1, 0, 0, 1}
+    --trailColor  = {0, 1, 0, 1}
+
+    draw:SetColor(activeColor)
+
+    draw:Polyline(activeVertices, true)
+
+    if rounds > 0 then
+        draw:SetColor(trailColor)
+
+        draw:Polyline(trailVertices, true)
+    end
+
+    draw:SetColor(startLineColor)
+    
+    draw:Line(circleCenter, circleStart)
+
+    draw:SetColor(activeLineColor)
+    draw:SetThickness(5 * SCALE_FACTOR)
+
+    draw:Line(circleCenter, circleEnd)
+
+    --draw:SetColor({1, 1, 1, 1})
+
+    --draw:Line(circleCenter, div(project({1, 0, 0, 1}, self._lastMvp, screenWH),scale))
+    --draw:Line(circleCenter, div(project({0, 1, 0, 1}, self._lastMvp, screenWH),scale))
+    --draw:Line(circleCenter, div(project({0, 0, 1, 1}, self._lastMvp, screenWH),scale))
+end
+
+--#endregion rotation visualizations
+
 function TransformGizmo:SetupDragging()
     self._accuDelta = nil
     self.cachedCameraForward = CameraHelpers.GetCameraForward()
-    self.RotatePointer = self.RotatePointer or {}
-    local pickerPos = Vec3.new(self.Picker.Position)
-    local pickerRot = Quat.new(self.Picker.Rotation)
-    local axesCnt = RBTableUtils.CountMap(self.SelectedAxis or {})
-    if self.ActiveMode == "Rotate" and axesCnt == 1 then
-        local axis = nil
-        for a, _ in pairs(self.SelectedAxis) do axis = a end
-        local mouseRay = ScreenToWorldRay()
-        if not mouseRay then
-            Warning("Gizmo:SetupDragging: Failed to get mouse ray")
-            return
+    
+    if self.ActiveMode == "Rotate" and RBTableUtils.CountMap(self.SelectedAxis) < 3 then
+        self.cachedRotationAxis = self:PickRotationAxis()
+        local pickerPos = Vec3.new(self.Picker.Position)
+        local pickerRot = Quat.new(self.Picker.Rotation)
+        local quatFrom = Ext.Math.QuatRotateAxisAngle
+        if self.SelectedAxis.X then
+            pickerRot = Quat.new(quatFrom(pickerRot, {0, 0, 1}, -math.pi / 2))
+        elseif self.SelectedAxis.Y then
+            -- do nothing
+        elseif self.SelectedAxis.Z then
+            pickerRot = Quat.new(quatFrom(pickerRot, {1, 0, 0}, math.pi / 2))
         end
-        local hit = self:GetHit(mouseRay)
-        local dir = hit.Position - pickerPos
-        local quat = MathUtils.DirectionToQuat(dir, Ext.Math.QuatRotate(pickerRot, GLOBAL_COORDINATE.Y), axis)
-
-        self._pointerStartDir = quat
-        self._rotLastAngle = nil
-        self._rotAccum = 0
-
-        for i = #self.RotatePointer, 1, -1 do
-            local guid = self.RotatePointer[i]
-            if not EntityHelpers.EntityExists(guid) then
-                table.remove(self.RotatePointer, i)
-            end
-        end
-
-        if #self.RotatePointer < 2 then
-            for i = 1, 2 - #self.RotatePointer do
-                NetChannel.Visualize:RequestToServer({
-                    Type = "Point",
-                    Position = pickerPos,
-                    Scale = ((0.6 * self.Visualizer.Scale[1]) / 0.81),
-                    Rotation = quat,
-                    Duration = -1,
-                }, function(response)
-                    for _, guid in ipairs(response or {}) do
-                        table.insert(self.RotatePointer, guid)
-                    end
-                end)
-            end
-        else
-            NetChannel.SetTransform:SendToServer({
-                Guid = self.RotatePointer[1],
-                Transforms = {
-                    [self.RotatePointer[1]] = {
-                        Translate = pickerPos,
-                        RotationQuat = quat,
-                    }
-                }
-            })
-        end
+        local mul = Ext.Math.Mul
+        local translate = Ext.Math.BuildTranslation
+        local rotation = Ext.Math.QuatToMat4
+        self._circleTR = mul(translate(pickerPos), rotation(pickerRot))
+        self._startOffsetFromX = signedAngleBetween(pickerRot:Rotate(Vec3.new(1, 0, 0)), (self.StartHit.Position - pickerPos):Normalize(), self.cachedRotationAxis)
+        if self._startOffsetFromX < 0 then self._startOffsetFromX = self._startOffsetFromX + math.pi * 2 end
+        self:BuildRotatePointer(RBGetCamera())
+        self.circleWindow.Open = true
     else
-        if self.RotatePointer and #self.RotatePointer > 0 then
-            for _, guid in ipairs(self.RotatePointer or {}) do
-                self.Visualizer:HideGizmo(guid)
-            end
-        end
+        
     end
 
     self:HideGizmosByActiveMode()
@@ -786,7 +994,9 @@ function TransformGizmo:ApplyDelta(delta)
     local pickerRot = self.Picker.Rotation
     if self.ActiveMode == "Rotate" then
         delta = delta --[[@as QuatInfo ]]
-        self:VisualizeRotatePointer(delta[4], Vec3.new(delta[1], delta[2], delta[3]))
+        if self.SelectedAxis and RBTableUtils.CountMap(self.SelectedAxis) < 3 then
+            self:VisualizeRotatePointer(delta[4], Vec3.new(delta[1], delta[2], delta[3]))
+        end
         self:OnDragRotate(delta)
     elseif self.ActiveMode == "Translate" then
         delta = delta --[[@as Vec3 ]]
@@ -943,9 +1153,7 @@ function TransformGizmo:StopWithoutCallbacks()
     self._accuDelta = nil
     self._delta = nil
     self.Visualizer.ScaleMultiplier = { 1.0, 1.0, 1.0 }
-    for _, guid in ipairs(self.RotatePointer or {}) do
-        self.Visualizer:HideGizmo(guid)
-    end
+    self.circleWindow.Open = false
 end
 
 function TransformGizmo:OnDragStart() end
@@ -1026,39 +1234,6 @@ function TransformGizmo:Visualize(guid)
             self.Visualizer:ResetGizmo(other)
         end
     end
-end
-
-function TransformGizmo:VisualizeRotatePointer(angle, axis)
-    local pointer = self.RotatePointer and self.RotatePointer[#self.RotatePointer]
-    if not pointer or not EntityHelpers.EntityExists(pointer) then return end
-    local pickerPos = self.Picker.Position
-    local startQuat = self._pointerStartDir
-
-    local cnt = RBTableUtils.CountMap(self.SelectedAxis or {})
-    if cnt > 2 then
-        for _, viz in ipairs(self.RotatePointer or {}) do
-            self.Visualizer:HideGizmo(viz)
-        end
-        return
-    end
-
-    for _, guid in ipairs(self.RotatePointer or {}) do
-        local axisName = next(self.SelectedAxis or {}) or "X"
-        self.Visualizer:VisualizeRotatePointer(guid, axisName)
-    end
-
-    local curPointQuat = Ext.Math.QuatRotateAxisAngle(Quat.Identity(), axis, angle)
-    curPointQuat = Ext.Math.QuatMul(curPointQuat, startQuat)
-
-    NetChannel.SetTransform:SendToServer({
-        Guid = pointer,
-        Transforms = {
-            [pointer] = {
-                Translate = pickerPos,
-                RotationQuat = curPointQuat,
-            }
-        }
-    })
 end
 
 function TransformGizmo:Hide()

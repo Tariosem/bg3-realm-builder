@@ -68,6 +68,25 @@ local makeCenterSphere = function()
     }
 end
 
+local function makeBoundingSphere()
+    local boundingSphereRadius = PICKER_CONSTANTS.BOUNDING_SPHERE.Radius
+    return {
+        Name = "BoundingSphere",
+        Priority = 4,
+        PreferMode = "Rotate",
+        Mode = { Scale = true, Rotate = true },
+        Axis = { X = true, Y = true, Z = true },
+        ---@param picker GizmoPicker
+        ---@param localRay Ray
+        HitTest = function(picker, localRay)
+            return localRay:IntersectSphere(localOrigin, boundingSphereRadius)
+        end,
+        UpdateScale = function(picker, scale)
+            boundingSphereRadius = PICKER_CONSTANTS.BOUNDING_SPHERE.Radius * scale
+        end,
+    }
+end
+
 --- @param axis TransformAxis
 --- @return GizmoPickerHitPart
 local function makeTranslateBB(axis)
@@ -223,6 +242,8 @@ end
 --- @field ProjectPointOnPlane fun(self: GizmoPicker, point: Vec3, planeNormal: Vec3): (Vec3|nil)
 GizmoPicker = _Class("GizmoPicker")
 
+GizmoPicker.PICKER_CONSTANTS = PICKER_CONSTANTS
+
 function GizmoPicker:__init(gizmo, position, rotation)
     self.Gizmo = gizmo
     self.Position = position or Vec3.new({ 0, 0, 0 })
@@ -236,6 +257,7 @@ function GizmoPicker:__init(gizmo, position, rotation)
         self.HitParts[#self.HitParts + 1] = makeRotateRing(axis)
         self.HitParts[#self.HitParts + 1] = makePlaneSquare(axis)
     end
+    self.HitParts[#self.HitParts + 1] = makeBoundingSphere()
     table.sort(self.HitParts, function(a, b)
         return a.Priority < b.Priority
     end)

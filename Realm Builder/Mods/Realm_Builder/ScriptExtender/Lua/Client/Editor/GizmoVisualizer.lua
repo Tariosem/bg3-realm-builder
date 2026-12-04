@@ -2,21 +2,21 @@
 --- @field GizmoScale number
 --- @field Scale number[]
 --- @field ScaleMultiplier number[]
---- @field DefaultColor table<string, number[]>
---- @field HighlightColor table<string, number[]>
---- @field HoveredColor table<string, number[]>
---- @field AxisLineColor table<string, number[]>
+--- @field DefaultColor table<TransformAxis, number[]>
+--- @field HighlightColor table<TransformAxis, number[]>
+--- @field HoveredColor table<TransformAxis, number[]>
+--- @field AxisLineColor table<TransformAxis, number[]>
 --- @field ResetToDefault fun(self: GizmoVisualizer)
---- @field GetHighlightColor fun(self: GizmoVisualizer, axis: string): number[]
---- @field GetHoveredColor fun(self: GizmoVisualizer, axis: string): number[]
---- @field GetDefaultColor fun(self: GizmoVisualizer, axis: string): number[]
---- @field ScaleGizmo fun(self: GizmoVisualizer, axis: string, renderable: RenderableObject[]?)
---- @field HideGizmoAxis fun(self: GizmoVisualizer, axis: string, guid: GUIDSTRING)
+--- @field GetHighlightColor fun(self: GizmoVisualizer, axis: TransformAxis): number[]
+--- @field GetHoveredColor fun(self: GizmoVisualizer, axis: TransformAxis): number[]
+--- @field GetDefaultColor fun(self: GizmoVisualizer, axis: TransformAxis): number[]
+--- @field ScaleGizmo fun(self: GizmoVisualizer, axis: TransformAxis, renderable: RenderableObject[]?)
+--- @field HideGizmoAxis fun(self: GizmoVisualizer, axis: TransformAxis, guid: GUIDSTRING)
 --- @field HideGizmo fun(self: GizmoVisualizer, guid: GUIDSTRING)
---- @field HighLightGizmoAxis fun(self: GizmoVisualizer, axis: string, guid: GUIDSTRING)
---- @field HoverGizmoAxis fun(self: GizmoVisualizer, axis: string, guid: GUIDSTRING)
---- @field ResetGizmoAxis fun(self: GizmoVisualizer, axis: string, guid: GUIDSTRING)
---- @field VisualizeRotatePointer fun(self: GizmoVisualizer, guid: GUIDSTRING, axis: string)
+--- @field HighLightGizmoAxis fun(self: GizmoVisualizer, axis: TransformAxis, guid: GUIDSTRING)
+--- @field HoverGizmoAxis fun(self: GizmoVisualizer, axis: TransformAxis, guid: GUIDSTRING)
+--- @field ResetGizmoAxis fun(self: GizmoVisualizer, axis: TransformAxis, guid: GUIDSTRING)
+--- @field VisualizeRotatePointer fun(self: GizmoVisualizer, guid: GUIDSTRING, axis: TransformAxis)
 --- @field UpdateScale fun(self: GizmoVisualizer, position: vec3): number
 --- @field SetLineFxColor fun(self: GizmoVisualizer, guid: GUIDSTRING, color: number[])
 --- @field SetLineLength fun(self: GizmoVisualizer, guid: GUIDSTRING, length: number, width: number?)
@@ -235,34 +235,7 @@ function GizmoVisualizer:ResetGizmo(guid)
     end
 end
 
-function GizmoVisualizer:VisualizeRotatePointer(guid, axis)
-    local rotateScale = self.Scale[AxisIndexMap[axis]] or 1.0
-    local scale = RBUtils.ToVec3((0.6 * rotateScale) / 0.81)
-    if Ext.Entity.Get(guid) then
-        local entity = Ext.Entity.Get(guid) --[[@as EntityHandle]]
-        if entity.GameObjectVisual and entity.GameObjectVisual.RootTemplateId == GIZMO_ITEM.Rotate then
-            scale[2] = 0
-        end
-    end
-
-    for _,ax in pairs({"X", "Y", "Z"}) do
-        if ax ~= axis then
-            self:HideGizmoAxis(ax, guid)
-        end
-    end
-
-    local visual = VisualHelpers.GetEntityVisual(guid)
-    if not visual then return end
-
-    local rend = SetGizmoAxisTextureColorParam(axis, guid, self:GetHighlightColor(axis))
-    for _,r in ipairs(rend or {}) do
-        r:SetWorldScale(scale)
-    end
-
-end
-
 --- update internal scale based on camera distance
-
 --- @param position vec3
 --- @return number
 function GizmoVisualizer:UpdateScale(position)

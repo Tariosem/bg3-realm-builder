@@ -269,6 +269,7 @@ function OrbitalCamera:Subscribe()
         end),
 
         InputEvents.SubscribeMouseWheel({}, function(e)
+            e:PreventAction()
             self:Zoom(e.ScrollY)
         end),
 

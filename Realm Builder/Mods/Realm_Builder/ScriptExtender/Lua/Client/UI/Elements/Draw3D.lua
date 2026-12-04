@@ -1,0 +1,254 @@
+local mul = Ext.Math.Mul
+local div = Ext.Math.Div
+
+--- @param p vec3
+--- @param mvp mat4
+--- @param screenWH vec2
+--- @return vec2?
+local function project(p, mvp, screenWH)
+    local p4 = {p[1], p[2], p[3], 1}
+    local clipPos = Ext.Math.Mul(mvp, p4)
+
+    if clipPos[4] == 0 then
+        return nil
+    end
+
+    local ndcPos = Ext.Math.Div(clipPos, clipPos[4])
+
+    local screenX = ((ndcPos[1] + 1) / 2) * screenWH[1]
+    local screenY = ((1 - ndcPos[2]) / 2) * screenWH[2]
+
+    return {screenX, screenY}
+end
+
+local translate = Ext.Math.BuildTranslation
+local rotate = Ext.Math.QuatToMat4
+local scale = Ext.Math.BuildScale
+
+--- @param transform Transform
+--- @return mat4
+local function buildModelMatrix(transform)
+    return mul(translate(transform.Translate), mul(rotate(transform.Rotation), scale(transform.Scale))) --[[@as mat4]]
+end
+
+--- @class Draw3D
+--- @field win ExtuiWindow
+--- @field lastView mat4
+--- @field lastProj mat4
+--- @field viewProj mat4
+--- @field primitives Draw3D.Primitive[]
+--- @field AddPrimitive fun(self:Draw3D, primitive:Draw3D.Primitive)
+--- @field ClearPrimitives fun(self:Draw3D)
+--- @field UpdatePrimitives fun(self:Draw3D)
+--- @field Render fun(self:Draw3D)
+--- @field Resize fun(self:Draw3D)
+--- @field HasCameraChanged fun(self:Draw3D):boolean
+--- @field Clear fun(self:Draw3D)
+--- @field new fun(label:string):Draw3D
+local Draw3D = {}
+Draw3D.__index = Draw3D
+
+--- @class Draw3D.Primitive
+--- @field Vertices vec3[]
+--- @field Color vec4
+--- @field Transform Transform
+--- @field Type "Quad"|"Circle"
+--- @field Visible boolean
+--- @field Filled? boolean
+--- @field Radius? number
+--- @field Thickness? number
+--- @field OutlineThickness? number
+--- @field Outline? boolean
+--- @field OutlineColor? vec4
+--- cached
+--- @field screenVertices vec2[]
+--- @field avgZ number
+
+--- @enum Draw3D.Primitive.Type
+local PrimitiveType = {
+    Quad = "Quad",
+    Circle = "Circle",
+}
+local draw3DInstances = {}
+
+--- @type table<Draw3D.Primitive.Type, fun(drawList:ExtuiDrawList, primitive:Draw3D.Primitive)>
+local drawHandler = {}
+
+--- @param primitiveType Draw3D.Primitive.Type
+--- @param handler fun(drawList:ExtuiDrawList, primitive:Draw3D.Primitive)
+local function setHandler(primitiveType, handler)
+    drawHandler[primitiveType] = handler
+end
+
+setHandler(PrimitiveType.Quad, function (drawList, primitive)
+    local screenVertices = primitive.screenVertices
+    if #screenVertices < 4 then return end
+
+    if primitive.Color then
+        drawList:SetColor(primitive.Color)
+    end
+    if primitive.Thickness then
+        drawList:SetThickness(primitive.Thickness)
+    end
+
+    drawList:Quad(screenVertices[1], screenVertices[2], screenVertices[3], screenVertices[4], primitive.Filled)
+
+    if primitive.Outline then
+        if primitive.OutlineThickness then
+            drawList:SetThickness(primitive.OutlineThickness)
+        end
+        if primitive.OutlineColor then
+            drawList:SetColor(primitive.OutlineColor)
+        end
+        drawList:Polyline({table.unpack(screenVertices), screenVertices[1]})
+    end
+end)
+
+setHandler(PrimitiveType.Circle, function (drawList, primitive)
+    local screenVertices = primitive.screenVertices
+    if #screenVertices < 1 then return end
+
+    if primitive.Color then
+        drawList:SetColor(primitive.Color)
+    end
+    if primitive.Thickness then
+        drawList:SetThickness(primitive.Thickness)
+    end
+
+    drawList:Circle(screenVertices[1], primitive.Radius, 0, primitive.Filled)
+end)
+
+function Draw3D.new(label)
+    if draw3DInstances[label] then
+        return draw3DInstances[label]
+    end
+
+    --- @type Draw3D
+    local o = setmetatable({}, Draw3D)
+
+    local win = Ext.IMGUI.NewWindow("Draw3D_" .. label)
+    win:SetPos({0, 0})
+    win:SetSize(Ext.IMGUI.GetViewportSize())
+    win.NoBackground = true
+    win.NoMouseInputs = true
+    win.NoDecoration = true
+
+    o.win = win
+
+    draw3DInstances[label] = o
+    return o
+end
+
+function Draw3D:Resize()
+    local screenWH = Ext.IMGUI.GetViewportSize()
+
+    self.win:SetSize(screenWH)
+end
+
+function Draw3D:AddPrimitive(primitive)
+    self.primitives = self.primitives or {}
+    table.insert(self.primitives, primitive)
+    self.dirty = true
+end
+
+function Draw3D:ClearPrimitives()
+    self.primitives = {}
+    self.dirty = true
+end
+
+function Draw3D:UpdatePrimitives()
+    if not self.primitives then return end
+
+    local vp = self.viewProj
+    local screenWH = Ext.IMGUI.GetViewportSize()
+    local drawScale = screenWH[2] / 1610
+
+    --- @type table<Transform, mat4>
+    local transformToMVP = {}
+
+    for _, primitive in ipairs(self.primitives) do
+        if transformToMVP[primitive.Transform] then
+            goto continue
+        end
+        local mvp = mul(vp, buildModelMatrix(primitive.Transform)) --[[@as mat4]]
+        transformToMVP[primitive.Transform] = mvp
+        ::continue::
+    end
+
+    for _, primitive in ipairs(self.primitives) do
+        local mvp = transformToMVP[primitive.Transform]
+        primitive.screenVertices = {}
+        local avgZ = 0
+        for _, vertex in ipairs(primitive.Vertices) do
+            local screenPos = project(vertex, mvp, screenWH)
+            if not screenPos then break end -- If any vertex is behind the camera, skip this primitive
+            avgZ = avgZ + vertex[3]
+            table.insert(primitive.screenVertices, div(screenPos, drawScale))
+        end
+        primitive.avgZ = avgZ / #primitive.Vertices
+    end
+
+    table.sort(self.primitives, function(a, b)
+        return a.avgZ < b.avgZ
+    end)
+end
+
+function Draw3D:Render()
+    local win = self.win
+    if not win then return end
+
+    if win.Children and #win.Children > 0 then
+        win.Children[1]:Destroy()
+    end
+
+    if self:HasCameraChanged() then self.dirty = true end
+    if self.dirty then
+        self:UpdatePrimitives()
+    end
+
+    local customDraw = win:AddCustomDraw()
+    local drawList = customDraw:CreateDrawList()
+
+    for _, primitive in ipairs(self.primitives) do
+        if primitive.Visible then
+            local handler = drawHandler[primitive.Type]
+            if handler then
+                handler(drawList, primitive)
+            end
+        end
+    end
+end
+
+function Draw3D:Clear()
+    local win = self.win
+    if win.Children and #win.Children > 0 then
+        win.Children[1]:Destroy()
+    end
+end
+
+function Draw3D:HasCameraChanged()
+    local camera = RBGetCamera()
+
+    if not camera or not camera.Camera or not camera.Camera.Controller then return false end
+
+    local view = camera.Camera.Controller.Camera.ViewMatrix
+    local proj = camera.Camera.Controller.Camera.ProjectionMatrix
+
+    local viewDirty = Matrix.__eq(view, self.lastView, 0) == false
+    local projDirty = Matrix.__eq(proj, self.lastProj, 0) == false
+
+    if viewDirty or projDirty then
+        self.lastView = view
+        self.lastProj = proj
+        self.viewProj = Matrix.Multiply(view, proj)
+        return true
+    end
+
+    return false
+end
+
+function Draw3D:MarkDirty()
+    self.dirty = true
+end
+
+RB_GLOBALS.Draw3D = Draw3D.new("GlobalDraw3D")
