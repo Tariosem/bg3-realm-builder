@@ -8,7 +8,7 @@
 --- @field Space TransformEditorSpace
 --- @field PivotMode TransformEditorPivotMode
 --- @field Disabled boolean
---- @field IsDragging boolean
+--- @field GizmoDragging boolean
 --- @field SelectionChangedNotif Notification|nil
 --- @field PointVisualizations string[]|nil
 --- @field LineVisualizations (string[])[]|nil
@@ -490,8 +490,7 @@ function TransformEditor:SetupGizmo()
     end
 
     local GetRottt = function(gizmo)
-        local _, rot = gizmo:GetPickerTransform()
-        return rot
+        return Quat.new(gizmo.Transform.RotationQuat)
     end
 
     local picPos --[[@as Vec3?]]
@@ -664,7 +663,7 @@ function TransformEditor:SetupGizmo()
                     local parentRot = cachedStartTransform[parent].RotationQuat
                     finalDelta = Ext.Math.QuatRotate(parentRot, delta)
                 else
-                    finalDelta = { 0, 0, 0 }
+                    finalDelta = Ext.Math.QuatRotate(startTransform.RotationQuat, delta)
                 end
             end
             local newPos = Ext.Math.Add(startTransform.Translate, finalDelta)

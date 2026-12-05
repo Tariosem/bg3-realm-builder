@@ -539,7 +539,7 @@ function TransformToolbar:RegisterTransformEditorEvents()
 
     self.Subscriptions["ResetTransform"] = InputEvents.SubscribeKeyInput({}, function(e)
         if not globalEditor.Target or #globalEditor.Target == 0 then return end
-        if globalEditor.IsDragging then return end
+        if globalEditor.GizmoDragging then return end
         if e.Event ~= "KeyDown" then return end
 
         if not (e.Modifiers and e.Modifiers == "LAlt") then return end

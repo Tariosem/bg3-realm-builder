@@ -104,7 +104,7 @@ setHandler(PrimitiveType.Quad, function (drawList, primitive)
         end
         local pts = {table.unpack(screenVertices)}
         pts[#pts+1] = screenVertices[1]
-        drawList:Polyline(pts, primitive.Filled)
+        drawList:Polyline(pts)
     end
 end)
 
@@ -156,6 +156,12 @@ end
 function Draw3D:AddPrimitive(primitive)
     self.primitives = self.primitives or {}
     table.insert(self.primitives, primitive)
+    if primitive.Thickness then
+        primitive.Thickness = primitive.Thickness * SCALE_FACTOR
+    end
+    if primitive.OutlineThickness then
+        primitive.OutlineThickness = primitive.OutlineThickness * SCALE_FACTOR
+    end
     self.dirty = true
 end
 
@@ -213,8 +219,6 @@ function Draw3D:UpdatePrimitives()
             end
         end
         primitive.avgZ = avgZ / #primitive.Vertices
-    
-        
     end
 
     -- cheap z-sorting
@@ -262,7 +266,7 @@ end
 function Draw3D:HasCameraChanged()
     local camera = RBGetCamera()
 
-    if not camera or not camera.Camera or not camera.Camera.Controller then return false end
+    if not camera or not camera.Camera then return false end
 
     local view = camera.Camera.Controller.Camera.ViewMatrix
     local proj = camera.Camera.Controller.Camera.ProjectionMatrix

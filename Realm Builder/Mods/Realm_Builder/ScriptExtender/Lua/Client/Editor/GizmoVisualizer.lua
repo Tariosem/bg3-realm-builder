@@ -36,9 +36,9 @@ local GIZMO_VISUALIZER_CONFIG = {
         1.0,
     },
     DefaultColor = {
-        X = ColorUtils.HexToRGBA("FFDC4444"),
-        Y = ColorUtils.HexToRGBA("FF58C458"), 
-        Z = ColorUtils.HexToRGBA("FF4A7DFF"),
+        X = ColorUtils.HexToRGBA("FF8B2A2A"),
+        Y = ColorUtils.HexToRGBA("FF3D8A3D"), 
+        Z = ColorUtils.HexToRGBA("FF2D4D9F"),
     },
     HighlightColor = {
         X = ColorUtils.HexToRGBA("FFFFB3B3"),

@@ -137,7 +137,7 @@ function TransformGizmo:BuildPrimitives()
     local quad = picker_constants.TRANSLATE_QUAD
 
     local min = quad.Min
-    local max = quad.Max - 0.1
+    local max = quad.Max
 
     local quadVertices = {
         X = {
@@ -176,7 +176,7 @@ function TransformGizmo:BuildPrimitives()
             Filled = true,
             Name = axisName .. "Quad",
             Outline = true,
-            OutlineColor = self.Visualizer:GetHoveredColor(axisName),
+            OutlineColor = self.Visualizer:GetDefaultColor(axisName),
             OutlineThickness = 5
         }
 
@@ -189,7 +189,7 @@ function TransformGizmo:BuildPrimitives()
         Radius = picker_constants.CENTER_SPHERE.Radius,
         Color = {0.7, 0.7, 0.7, 0.7},
         Transform = self.Transform,
-        Thickness = 3,
+        Thickness = 6
     }
 
     self.Primitives["CenterCircle"] = primitives[#primitives]
@@ -200,7 +200,7 @@ function TransformGizmo:BuildPrimitives()
         Radius = picker_constants.BOUNDING_SPHERE.Radius,
         Color = {0.7, 0.7, 0.7, 0.7},
         Transform = self.Transform,
-        Thickness = 5,
+        Thickness = 10
     }
 
     self.Primitives["BoundingCircle"] = primitives[#primitives]
@@ -266,7 +266,7 @@ function TransformGizmo:EndDrag(cancelled)
     if not self.Drag then return end
     self:StopWithoutCallbacks()          -- mostly timer / visuals
     if cancelled then self:EmptyDrag() end
-    self:OnDragEnd(cancelled)            -- callbacks can still read self.Drag
+    self:OnDragEnd(cancelled)
     self.Drag = nil
     self:SyncVisibility()
 end
@@ -1206,7 +1206,7 @@ function TransformGizmo:_hideAllPrimitives()
     end
 end
 
---- this function current manage primitives' visibility
+--- only function current manage primitives' visibility
 function TransformGizmo:Visualize(guid)
     local mode = self:GetActiveMode()
     guid = guid or self.ModeToGizmo[mode]
@@ -1299,11 +1299,6 @@ function TransformGizmo:Visualize(guid)
             end
         end
 
-        for primName, _ in pairs(modeToPrimitives[self.Mode]) do
-            self.Primitives[primName].Visible = true
-        end
-
-        return
     end
 
     for primName, _ in pairs(modeToPrimitives[self.Mode]) do
@@ -1340,4 +1335,5 @@ function TransformGizmo:Enable()
     self:CreateItem()
     self:SetupListeners()
     self.Operator:StartListening()
+    self:SyncVisibility()
 end

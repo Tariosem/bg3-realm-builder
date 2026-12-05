@@ -10,7 +10,7 @@ PICKER_CONSTANTS.CENTER_SPHERE = {
 
 PICKER_CONSTANTS.TRANSLATE_QUAD = {
     Min = 0.2,
-    Max = 0.5
+    Max = 0.4
 }
 
 PICKER_CONSTANTS.TRANSLATE_AXIS_BB = {
@@ -147,10 +147,11 @@ local function makeQuad(axis)
             local hit = localRay:IntersectPlane(localOrigin, normal, true)
             if not hit or not hit.Position then return nil end
 
-            local dis = hit.Position or Vec3.new(0,0,0)
+            local pos = hit.Position or Vec3.new(0,0,0)
 
-            for _, d in pairs(dis) do
-                if d ~= 0 and (d < Min or d > Max) then
+            for a in pairs(hitAxes) do
+                local d = pos[AxisIndexMap[a]]
+                if d < Min or d > Max then
                     return nil
                 end
             end

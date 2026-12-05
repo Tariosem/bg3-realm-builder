@@ -30,7 +30,7 @@ function TransformOperator:StartListening()
 
     self.Listener = InputEvents.SubscribeKeyAndMouse(function(e)
         local gizmo = self.Gizmo
-        if not gizmo or not gizmo.IsDragging then
+        if not gizmo or not gizmo.Drag then
             self.IsInputting = false
             return
         end
@@ -64,18 +64,6 @@ end
 function TransformOperator:StopInputting()
     self.IsInputting = false
 end
-
-local allowedChars = {
-    ["+"] = true,
-    ["-"] = true,
-    ["*"] = true,
-    ["/"] = true,
-    ["%"] = true,
-    ["^"] = true,
-    ["."] = true,
-    ["p"] = true,
-    ["i"] = true,
-}
 
 --- @param e SimplifiedInputEvent|string
 function TransformOperator:ParseInput(e)
@@ -113,7 +101,7 @@ local loadstringexpr = [[
 local function calcAvgAxis(gizmo, selectedAxis)
     local gizmoAxes = gizmo.Picker:GetAxes()
     local avgNormal = Vec3.new(0,0,0)
-    for axis, selected in pairs(selectedAxis) do
+    for axis, selected in pairs(selectedAxis or {}) do
         if selected then
             avgNormal = avgNormal + gizmoAxes[axis]:Normalize()
         end
@@ -126,7 +114,7 @@ end
 --- @return Vec3
 local function selectAxis(gizmo, selectedAxis)
     local gizmoAxes = gizmo.Picker:GetAxes()
-    for axis, selected in pairs(selectedAxis) do
+    for axis, selected in pairs(selectedAxis or {}) do
         if selected then
             return gizmoAxes[axis]
         end
@@ -136,7 +124,7 @@ end
 
 function TransformOperator:Apply()
     local gizmo = self.Gizmo
-    if not gizmo or not gizmo.IsDragging then return end
+    if not gizmo or not gizmo.Drag then return end
     gizmo:OnAction(self:ToStirng())
 
     local num = tonumber(self.Num)
@@ -162,7 +150,7 @@ function TransformOperator:Apply()
         num = -num
     end
 
-    local activeMode = gizmo.ActiveMode
+    local activeMode = gizmo:GetActiveMode()
 
     if self.lastMode and self.lastMode ~= activeMode then
         num = 0
@@ -174,7 +162,7 @@ function TransformOperator:Apply()
     self.lastMode = activeMode
     local selectedAxis = gizmo.Drag and gizmo.Drag.Axes or {}
     local axisCnt = RBTableUtils.CountMap(selectedAxis)
-    local cameraForward = gizmo.cachedCameraForward or Vec3.new(0,0,1)
+    local cameraForward = gizmo.Drag and gizmo.Drag.CameraForward or Vec3.new(0,0,1)
 
     local delta = {0,0,0,0}
     if activeMode == "Translate" then
@@ -210,18 +198,18 @@ end
 
 function TransformOperator:ToStirng(delta)
     local gizmo = self.Gizmo
-    if not gizmo or not gizmo.IsDragging then return "" end
+    if not gizmo or not gizmo.Drag then return "" end
 
     local decimatedDelta = {}
     for i,v in ipairs(delta or {}) do
         decimatedDelta[i] = round2(v)
     end
 
-    local mode = gizmo.ActiveMode
+    local mode = gizmo:GetActiveMode()
     local verb = keyToVerb[mode] or "Operating"
 
     local axes = {}
-    for k,v in pairs(gizmo.SelectedAxis or {}) do
+    for k,v in pairs(gizmo.Drag.Axes or {}) do
         if v then table.insert(axes, k) end
     end
     table.sort(axes)
