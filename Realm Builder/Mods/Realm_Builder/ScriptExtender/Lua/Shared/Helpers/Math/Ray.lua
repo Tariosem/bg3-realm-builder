@@ -46,7 +46,7 @@ end
 ---@return Ray
 function Ray:ToLocal(pivotTransform)
     local invRot = eml.QuatInverse(pivotTransform.RotationQuat)
-    local localOrigin = eml.QuatRotate(invRot, self.Origin - pivotTransform.Translate)
+    local localOrigin = eml.Div(eml.QuatRotate(invRot, self.Origin - pivotTransform.Translate), pivotTransform.Scale or {1, 1, 1})
     local localDirection = eml.QuatRotate(invRot, self.Direction)
     return Ray.new(localOrigin, localDirection)
 end
@@ -117,6 +117,7 @@ function Ray:IntersectPlane(planePoint, planeNormal, includeBehind)
         end
         return nil
     end
+    ---@diagnostic disable-next-line
     local t = Ext.Math.Dot(Ext.Math.Sub(planePoint, self.Origin), planeNormal) / denom
     if t < 0 then
         if not includeBehind then

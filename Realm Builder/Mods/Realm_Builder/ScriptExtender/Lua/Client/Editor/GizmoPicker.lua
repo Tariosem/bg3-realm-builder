@@ -1,16 +1,16 @@
 local PICKER_CONSTANTS = {}
 
 PICKER_CONSTANTS.BOUNDING_SPHERE = {
-    Radius = 1.1
+    Radius = 0.8
 }
 
 PICKER_CONSTANTS.CENTER_SPHERE = {
     Radius = 0.1
 }
 
-PICKER_CONSTANTS.TRANSLATE_PLANE_SQUARE = {
-    Inner = 0.0,
-    HalfSize = 0.2
+PICKER_CONSTANTS.TRANSLATE_QUAD = {
+    Min = 0.2,
+    Max = 0.5
 }
 
 PICKER_CONSTANTS.TRANSLATE_AXIS_BB = {
@@ -43,13 +43,12 @@ end)
 --- @field Mode table<TransformEditorMode, boolean> -- Modes this part is active in
 --- @field Axis table<TransformAxis, boolean> -- Axes this part is associated with
 --- @field HitTest fun(picker: GizmoPicker, localRay: Ray):Hit? -- localRay is in gizmo local space
---- @field UpdateScale fun(picker: GizmoPicker, scale: number)
 
 local AxisIndexMap = AxisIndexMap
 local axisNames = { "X", "Y", "Z" }
 local localOrigin = Vec3.new(0, 0, 0)
 
-local makeCenterSphere = function()
+local function makeCenterSphere()
     local centerSphereRadius = PICKER_CONSTANTS.CENTER_SPHERE.Radius
     return {
         Name = "CenterSphere",
@@ -62,9 +61,6 @@ local makeCenterSphere = function()
         HitTest = function(picker, localRay)
             return localRay:IntersectSphere(localOrigin, centerSphereRadius)
         end,
-        UpdateScale = function(picker, scale)
-            centerSphereRadius = PICKER_CONSTANTS.CENTER_SPHERE.Radius * scale
-        end,
     }
 end
 
@@ -73,16 +69,13 @@ local function makeBoundingSphere()
     return {
         Name = "BoundingSphere",
         Priority = 4,
-        PreferMode = "Rotate",
+        PreferMode = "Scale",
         Mode = { Scale = true, Rotate = true },
         Axis = { X = true, Y = true, Z = true },
         ---@param picker GizmoPicker
         ---@param localRay Ray
         HitTest = function(picker, localRay)
             return localRay:IntersectSphere(localOrigin, boundingSphereRadius)
-        end,
-        UpdateScale = function(picker, scale)
-            boundingSphereRadius = PICKER_CONSTANTS.BOUNDING_SPHERE.Radius * scale
         end,
     }
 end
@@ -106,18 +99,12 @@ local function makeTranslateBB(axis)
         HitTest = function(picker, localRay)
             return localRay:IntersectAABB(min, max)
         end,
-        UpdateScale = function(picker, scale)
-            halfSize = PICKER_CONSTANTS.TRANSLATE_AXIS_BB.HalfSize * scale
-            max = Vec3.new(halfSize, halfSize, halfSize)
-            min = -max
-            max[idx] = PICKER_CONSTANTS.TRANSLATE_AXIS_BB.Length * scale
-        end,
     }
 end
 
 --- @param axis TransformAxis
 --- @return GizmoPickerHitPart
-local makeScaleBB = function(axis)
+local function makeScaleBB(axis)
     local idx = AxisIndexMap[axis]
     local halfSize = PICKER_CONSTANTS.SCALE_AXIS_BB.HalfSize
     local max = Vec3.new(halfSize, halfSize, halfSize)
@@ -134,19 +121,13 @@ local makeScaleBB = function(axis)
         HitTest = function(picker, localRay)
             return localRay:IntersectAABB(min, max)
         end,
-        UpdateScale = function(picker, scale)
-            halfSize = PICKER_CONSTANTS.SCALE_AXIS_BB.HalfSize * scale
-            max = Vec3.new(halfSize, halfSize, halfSize)
-            min = -max
-            max[idx] = PICKER_CONSTANTS.SCALE_AXIS_BB.Length * scale
-        end,
     }
 end
 
-local function makePlaneSquare(axis)
+local function makeQuad(axis)
     local normal = GLOBAL_COORDINATE[axis]
-    local halfSize = PICKER_CONSTANTS.TRANSLATE_PLANE_SQUARE.HalfSize
-    local inner = PICKER_CONSTANTS.TRANSLATE_PLANE_SQUARE.Inner
+    local Max = PICKER_CONSTANTS.TRANSLATE_QUAD.Max
+    local Min = PICKER_CONSTANTS.TRANSLATE_QUAD.Min
     local hitAxes = {}
     for _, a in pairs(axisNames) do
         if a ~= axis then
@@ -156,9 +137,9 @@ local function makePlaneSquare(axis)
     --- @type GizmoPickerHitPart
     return {
         Name = "PlaneSquare" .. axis,
-        Priority = 3,
+        Priority = 0,
         PreferMode = "Translate",
-        Mode = { Translate = true, Scale = true },
+        Mode = { Translate = true, Scale = true, Transform = true },
         Axis = hitAxes,
         ---@param picker GizmoPicker
         ---@param localRay Ray
@@ -166,25 +147,15 @@ local function makePlaneSquare(axis)
             local hit = localRay:IntersectPlane(localOrigin, normal, true)
             if not hit or not hit.Position then return nil end
 
-            local dist = hit.Position --[[@as Vec3]]
+            local dis = hit.Position or Vec3.new(0,0,0)
 
-            for a, _ in pairs(hitAxes) do
-                local idx = AxisIndexMap[a]
-                local val = dist[idx]
-                if val < 0 then
-                    return nil
-                end
-
-                if val > halfSize or val < inner then
+            for _, d in pairs(dis) do
+                if d ~= 0 and (d < Min or d > Max) then
                     return nil
                 end
             end
 
             return hit
-        end,
-        UpdateScale = function(picker, scale)
-            halfSize = PICKER_CONSTANTS.TRANSLATE_PLANE_SQUARE.HalfSize * scale
-            inner = PICKER_CONSTANTS.TRANSLATE_PLANE_SQUARE.Inner * scale
         end,
     }
 end
@@ -214,24 +185,16 @@ local function makeRotateRing(axis)
                 normal
             )
         end,
-        UpdateScale = function(picker, scale)
-            innerRadius = PICKER_CONSTANTS.ROTATE_RING.InnerRadius * scale
-            outerRadius = PICKER_CONSTANTS.ROTATE_RING.OuterRadius * scale
-            torusMinorRadius = (outerRadius - innerRadius) / 2
-            torusMajorRadius = innerRadius + torusMinorRadius
-        end,
     }
 end
 
 --- mostly used for hover detection
 --- @class GizmoPicker
 --- @field Gizmo TransformGizmo
---- @field Position Vec3
---- @field Rotation Quat
---- @field Scale number
+--- @field Transform Transform -- ref to the gizmo's transform table, used for drawing and hit testing
 --- @field HitParts GizmoPickerHitPart[]
 --- @field new fun(gizmo: TransformGizmo): GizmoPicker
---- @field GetTransform fun(self: GizmoPicker): (Vec3?, Quat?)
+--- @field GetTransform fun(self: GizmoPicker): (Vec3?, Quat?, Vec3?)
 --- @field GetAxes fun(self: GizmoPicker, origin: Vec3?, rotation: Quat?): table<TransformAxis, Vec3>
 --- @field Hit fun(self: GizmoPicker, ray: Ray): (GizmoPickerHit|nil)
 --- @field ClosestTTo fun(self: GizmoPicker, ray: Ray, normal: Vec3): Vec3
@@ -244,18 +207,16 @@ GizmoPicker = _Class("GizmoPicker")
 
 GizmoPicker.PICKER_CONSTANTS = PICKER_CONSTANTS
 
-function GizmoPicker:__init(gizmo, position, rotation)
+function GizmoPicker:__init(gizmo)
     self.Gizmo = gizmo
-    self.Position = position or Vec3.new({ 0, 0, 0 })
-    self.Rotation = rotation or Quat.new({ 0, 0, 0, 1 })
-    self.Scale = 1.0
+    self.Transform = gizmo.Transform
 
     self.HitParts = { makeCenterSphere() }
     for _, axis in pairs(axisNames) do
         self.HitParts[#self.HitParts + 1] = makeTranslateBB(axis)
         self.HitParts[#self.HitParts + 1] = makeScaleBB(axis)
         self.HitParts[#self.HitParts + 1] = makeRotateRing(axis)
-        self.HitParts[#self.HitParts + 1] = makePlaneSquare(axis)
+        self.HitParts[#self.HitParts + 1] = makeQuad(axis)
     end
     self.HitParts[#self.HitParts + 1] = makeBoundingSphere()
     table.sort(self.HitParts, function(a, b)
@@ -263,27 +224,13 @@ function GizmoPicker:__init(gizmo, position, rotation)
     end)
 end
 
-function GizmoPicker:UpdateParamsByScale()
-    for _, part in pairs(self.HitParts) do
-        if part.UpdateScale then
-            part.UpdateScale(self, self.Scale)
-        end
-    end
-end
-
-function GizmoPicker:SetTransform(pos, rot, scale)
-    self.Position = pos or self.Position
-    self.Rotation = rot or self.Rotation
-    self.Scale = scale or self.Scale
-
-    self:UpdateParamsByScale()
-
+function GizmoPicker:MarkTransformDirty()
     self.axesDirty = true
 end
 
---- @return Vec3|nil, Quat|nil
+--- @return Vec3|nil, Quat|nil, Vec3|nil
 function GizmoPicker:GetTransform()
-    return self.Position, self.Rotation
+    return self.Transform.Translate, self.Transform.RotationQuat, self.Transform.Scale
 end
 
 function GizmoPicker:GetAxes(origin, rotation)
@@ -332,13 +279,10 @@ function GizmoPicker:Hit(ray)
     end
 
     -- Check Sphere first
-    local gizmoSphereHit = ray:IntersectSphere(origin, self.Scale * PICKER_CONSTANTS.BOUNDING_SPHERE.Radius)
+    local gizmoSphereHit = ray:IntersectSphere(origin, self.Transform.Scale[1] * PICKER_CONSTANTS.TRANSLATE_AXIS_BB.Length)
     if not gizmoSphereHit or not gizmoSphereHit.Position then return nil end
 
-    local localRay = ray:ToLocal({
-        Translate = origin,
-        RotationQuat = rotation,
-    })
+    local localRay = ray:ToLocal(self.Transform)
 
     local isUniformMode = mode == "Transform"
     local bestHit = {

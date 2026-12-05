@@ -2,6 +2,7 @@
 --- @field Gizmo TransformGizmo|nil
 --- @field Cursor GUIDSTRING|nil
 --- @field Target RB_MovableProxy[]|nil
+--- @field TraverseOrder RB_MovableProxy[]|nil -- used for actual traversal order during drag, sorted by priority
 --- @field Subscriptions table<string, RBSubscription>
 --- @field Debug boolean
 --- @field Space TransformEditorSpace
@@ -87,7 +88,6 @@ local individualPivotMode = {
     Individual = true,
 }
 
-
 --- @param selection RB_MovableProxy[]
 function TransformEditor:Select(selection, notRecordHistory)
     local oriSelection = self.Target
@@ -105,7 +105,7 @@ function TransformEditor:Select(selection, notRecordHistory)
         })
     end
 
-    if self.IsDragging then return end
+    if self.GizmoDragging then return end
     if not selection or #selection == 0 then
         self.Target = nil
         self:Clear()
@@ -247,7 +247,7 @@ function TransformEditor:HandleGizmo()
 end
 
 function TransformEditor:SetSpace(space)
-    if self.IsDragging then return end
+    if self.GizmoDragging then return end
     if Enums.TransformEditorSpace[space] then
         self.Space = space
     else
@@ -256,7 +256,7 @@ function TransformEditor:SetSpace(space)
 end
 
 function TransformEditor:SetPivotMode(mode)
-    if self.IsDragging then return end
+    if self.GizmoDragging then return end
     if Enums.TransformEditorPivotMode[mode] then
         self.PivotMode = mode
     else
@@ -271,15 +271,7 @@ end
 
 function TransformEditor:SetMode(mode)
     if not Enums.TransformEditorMode[mode] then return end
-    if mode and mode ~= self.Gizmo.ActiveMode then
-        self.Gizmo:SetActiveMode(mode)
-        if not self.IsDragging then
-            self.Gizmo:StartDragging()
-        end
-        --Debug("TransformEditor Mode: "..tostring(self.Gizmo.Mode))
-    elseif mode and mode == self.Gizmo.ActiveMode and not self.IsDragging then
-        self.Gizmo:StartDragging()
-    end
+    self.Gizmo:BeginDrag(nil, mode)
 end
 
 function TransformEditor:CycleMode()
@@ -354,9 +346,9 @@ function TransformEditor:MakePointVisualization(gizmo, pointTransform, index)
 
     local function setupGizmoVisual(guid)
         waitUntilVisualLoaded(guid, function()
-            if not self.IsDragging then return end
+            if not self.GizmoDragging then return end
             for _, axis in pairs({ "X", "Y", "Z" }) do
-                if gizmo.SelectedAxis and gizmo.SelectedAxis[axis] then
+                if gizmo.Drag and gizmo.Drag.Axes and gizmo.Drag.Axes[axis] then
                     gizmo.Visualizer:HighLightGizmoAxis(axis, guid)
                 else
                     gizmo.Visualizer:HideGizmoAxis(axis, guid)
@@ -384,7 +376,7 @@ function TransformEditor:MakePointVisualization(gizmo, pointTransform, index)
         local guid = response[1]
         self.PointVisualizations[index] = guid
 
-        if not self.IsDragging then
+        if not self.GizmoDragging then
             waitUntilVisualLoaded(guid,
                 function()
                     gizmo.Visualizer:HideGizmo(guid)
@@ -409,7 +401,7 @@ function TransformEditor:MakeAxisLineVisualization(gizmo, ray, color, index)
     local secondEnd = -100
 
     local function visualizeLine(guid)
-        if not self.IsDragging then return end
+        if not self.GizmoDragging then return end
         gizmo.Visualizer:SetLineFxColor(guid, color)
         gizmo.Visualizer:SetLineLength(guid, 200)
     end
@@ -467,7 +459,7 @@ function TransformEditor:MakeAxisLineVisualization(gizmo, ray, color, index)
         }, function(response)
             local viz = response[1]
             table.insert(self.LineVisualizations[index], viz)
-            if not self.IsDragging then
+            if not self.GizmoDragging then
                 waitUntilVisualLoaded(viz, function()
                     gizmo.Visualizer:SetLineLength(viz, 0)
                 end, cleanup)
@@ -489,7 +481,7 @@ function TransformEditor:SafeTraverseTarget()
             table.remove(self.Target, i)
         end
     end]]
-    return pairs(self.Target or {})
+    return pairs(self.TraverseOrder or self.Target or {})
 end
 
 function TransformEditor:SetupGizmo()
@@ -521,7 +513,7 @@ function TransformEditor:SetupGizmo()
     end
 
     self.Gizmo.OnDragStart = function(gizmo)
-        self.IsDragging = true
+        self.GizmoDragging = true
         refreshCache()
 
         for _, proxy in pairs(self.Target or {}) do
@@ -535,12 +527,15 @@ function TransformEditor:SetupGizmo()
                 cachedStartTransform[parent] = parent:GetTransform()
             end
         end
-        picPos, picRot = gizmo:GetPickerTransform()
+        picPos, picRot = gizmo:GetTransform()
         picRotInv = picRot:Inverse()
 
-        --- low priority targets will be processed first, which is important for objects with parent
-        table.sort(self.Target or {}, function(a, b)
-            return a.Priority < b.Priority
+        self.TraverseOrder = {}
+        for _, proxy in pairs(self.Target or {}) do
+            table.insert(self.TraverseOrder, proxy)
+        end
+        table.sort(self.TraverseOrder, function(a, b)
+            return a.Priority > b.Priority
         end)
 
         local controller = _C()
@@ -580,12 +575,15 @@ function TransformEditor:SetupGizmo()
             gizmo.Visualizer:HideGizmo(v)
         end
 
-        local selectedCnt = RBTableUtils.CountMap(gizmo.SelectedAxis)
-        if gizmo.ActiveMode == "Rotate" and gizmo.SelectedAxis and selectedCnt > 1 then
+        local d = gizmo.Drag
+        local selectedCnt = RBTableUtils.CountMap(d.Axes)
+        if gizmo:GetActiveMode() == "Rotate" and selectedCnt > 1 then
             return
         end
 
-        local pivotPos, pivotRot = gizmo:GetPickerTransform()
+        local pivotPos, pivotRot = gizmo:GetTransform()
+        pivotPos = Vec3.new(pivotPos)
+        pivotRot = Quat.new(pivotRot)
 
         local newPointTransform = {
             Translate = pivotPos,
@@ -601,7 +599,7 @@ function TransformEditor:SetupGizmo()
             local color = nil
             local cnt = 1
             for _, axis in pairs({ "X", "Y", "Z" }) do
-                if not gizmo.SelectedAxis[axis] then goto continue end
+                if not d.Axes[axis] then goto continue end
                 color = gizmo.Visualizer.AxisLineColor[axis] or { 0.9, 0.9, 0.9, 0.8 }
 
                 if not pivotRot then return end
@@ -618,7 +616,7 @@ function TransformEditor:SetupGizmo()
         local offset = #self.Target or 0
         for _, axis in pairs({ "X", "Y", "Z" }) do
             if cnt > 2 then break end
-            if not gizmo.SelectedAxis[axis] then goto continue end
+            if not d.Axes[axis] then goto continue end
             local color = nil
             color = gizmo.Visualizer.AxisLineColor[axis] or { 0.9, 0.9, 0.9, 0.8 }
 
@@ -834,7 +832,7 @@ function TransformEditor:SetupGizmo()
             for _, proxy in self:SafeTraverseTarget() do
                 proxy:SetTransform(cachedStartTransform[proxy])
             end
-            self.IsDragging = false
+            self.GizmoDragging = false
             return
         end
 
@@ -880,7 +878,7 @@ function TransformEditor:SetupGizmo()
             })
         end
 
-        self.IsDragging = false
+        self.GizmoDragging = false
     end
 
     self.Gizmo.OnAction = function(gizmo, action)

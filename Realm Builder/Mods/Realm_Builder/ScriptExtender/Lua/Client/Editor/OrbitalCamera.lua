@@ -97,6 +97,7 @@ function OrbitalCamera:SetCameraTransform(transform)
         end
 
         local hits = Ext.Level.RaycastAll(
+            --- @diagnostic disable-next-line
             startPoint,
             endPoint,
             --- @diagnostic disable-next-line
@@ -114,6 +115,7 @@ function OrbitalCamera:SetCameraTransform(transform)
 
             local dis = length(sub(hits.Positions[i], targetPos))
             if dis < rayLength then
+                --- @diagnostic disable-next-line
                 transform.Translate = add(pos, mul(rayDir, -colliderRadius)) -- Pull back a bit to prevent clipping
                 break
             end

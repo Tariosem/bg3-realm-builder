@@ -10,4 +10,5 @@ RBUtils.RequireFiles("Client/UI/Elements/", {
     "NearbyCombo",
     "TreeList",
     "TextureExplorer",
+    "Draw3D"
 })

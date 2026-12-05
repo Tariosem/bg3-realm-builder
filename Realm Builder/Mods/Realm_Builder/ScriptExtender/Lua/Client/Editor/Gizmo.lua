@@ -1,23 +1,38 @@
+--- @alias TransformGizmo.PrimitiveName "XQuad" | "YQuad" | "ZQuad" | "CenterCircle" | "BoundingCircle"
+
+--- @alias AxesSet table<TransformAxis, boolean>
+
+--- @class TransformGizmo.DragState
+--- @field TimerID integer -- emitter timer for drag events
+--- @field Axes table<TransformAxis, boolean>
+--- @field Mode TransformEditorMode
+--- @field StartHit Hit
+--- @field CameraForward Vec3
+--- @field RotationAxis Vec3
+--- @field SlowRaw number
+--- @field SlowAccum number
+--- @field RotLastAngle number
+--- @field RotAccum number
+--- @field StartTransform Transform
+
+--- @class TransformGizmo.HoverState
+--- @field Axes table<TransformAxis, boolean>
+--- @field Mode TransformEditorMode
+
 --- @class TransformGizmo
 --- @field Editor TransformEditor
 --- @field Mode TransformEditorMode
---- @field ActiveMode TransformEditorMode
---- @field SelectedAxis table<TransformAxis, boolean> | nil
---- @field HoveredAxis table<TransformAxis, boolean> | nil
---- @field StartHit Hit | nil
---- @field DraggingTimer TimerID|nil -- emit drag events every frame while dragging
---- @field IsDragging boolean
---- @field InputStates { SlowDown: boolean }
---- @field PivotPosition Vec3 -- current pivot position
---- @field PivotRotation Quat -- current pivot rotation
+--- @field Drag TransformGizmo.DragState
+--- @field Hover TransformGizmo.HoverState
+--- @field InputStates GlobalInputStates
+--- @field Transform Transform
 --- @field Step number -- multiplier for delta steps
---- @field SavedGizmos table<TransformEditorMode, GUIDSTRING> -- guids of saved gizmos for each mode
---- @field RotatePointer GUIDSTRING[] -- guids of rotate pointer visualizations
+--- @field ModeToGizmo table<TransformEditorMode, GUIDSTRING> -- guids of saved gizmos for each mode
+--- @field Primitives table<TransformGizmo.PrimitiveName, Draw3D.Primitive> -- cached primitives for drawing gizmo
 --- @field Picker GizmoPicker
 --- @field Visualizer GizmoVisualizer
 --- @field Subscriptions table<string, RBSubscription>
 --- @field Timers table<string, TimerID>
---- @field cachedCameraForward Vec3|nil -- cached camera forward for rotation with 3-axis selected
 --- @field new fun(): TransformGizmo
 --- @field OnDragStart fun(self: TransformGizmo)
 --- @field OnDragTranslate fun(self: TransformGizmo, delta: Vec3)
@@ -30,39 +45,76 @@ TransformGizmo = _Class("Gizmo")
 local modeEnum = Enums.TransformEditorMode
 local AxisIndexMap = AxisIndexMap
 
+local all_axes = { X = true, Y = true, Z = true }
+local axis_names = { "X", "Y", "Z" }
+
+local countMap = RBTableUtils.CountMap
+local deepCopy = RBUtils.DeepCopy
+
+local function normalizeAxesSet(mode, axesSet)
+    axesSet = axesSet or all_axes
+    if mode == "Rotate" and RBTableUtils.CountMap(axesSet) == 2 then
+        return { [next(axesSet)] = true }
+    end
+    return axesSet
+end
+
+--- @type table<TransformEditorMode, table<TransformGizmo.PrimitiveName, boolean>>
+local modeToPrimitives = {
+    Translate = {
+        XQuad = true,
+        YQuad = true,
+        ZQuad = true,
+        CenterCircle = true,
+    },
+    Rotate = {
+        BoundingCircle = true
+    },
+    Scale = {
+        XQuad = true,
+        YQuad = true,
+        ZQuad = true,
+        BoundingCircle = true
+    },
+    Transform = {
+        XQuad = true,
+        YQuad = true,
+        ZQuad = true,
+        BoundingCircle = true
+    }
+}
+
 --- instead of returning a quat for rotation delta,
 --- this make orientation of quat more intuitive to work with (At least for me orz)
 --- just rotate the first three components as an axis
 --- @alias QuatInfo Vec4 -- { AxisX, AxisY, AxisZ, AngleInRadians }
 
 function TransformGizmo:__init()
+    self.Transform = {
+        Translate = {0, 0, 0},
+        RotationQuat = {0, 0, 0, 1},
+        Scale = {1, 1, 1}
+    }
     self.Mode = "Translate"
-    self.ActiveMode = "Translate"
-    self.SelectedAxis = nil
-    self.HoveredAxis = nil
-    self.DisableHover = false
-    self.StartHit = nil
     self.Guid = nil
-    self.SavedGizmos = {}
+    self.ModeToGizmo = {}
+    
     self.Picker = GizmoPicker.new(self)
     self.Visualizer = GizmoVisualizer.new()
     self.Operator = TransformOperator.new(self)
+
     self.Subscriptions = {}
     self.Timers = {}
+    
 
     self.Step = 1.0
 
     self.InputStates = {}
 
     local inputStateRef = InputEvents.GetGlobalInputStatesRef()
-    setmetatable(self.InputStates, {
-        __index = function(t, k)
-            if k == "SlowDown" then
-                return inputStateRef.Shift
-            end
-            return nil
-        end
-    })
+    self.InputStates = inputStateRef
+
+    self:BuildPrimitives()
 
     Ext.Events.Shutdown:Subscribe(function()
         self:Disable()
@@ -70,94 +122,194 @@ function TransformGizmo:__init()
     end)
 end
 
+--- @return TransformEditorMode
+function TransformGizmo:GetActiveMode()
+    if self.Drag then return self.Drag.Mode end
+    if self.Mode ~= "Transform" then return self.Mode end
+    return self.LastHoverMode or "Translate"
+end
+
+function TransformGizmo:BuildPrimitives()
+    self.Primitives = {}
+
+    local picker_constants = self.Picker.PICKER_CONSTANTS
+
+    local quad = picker_constants.TRANSLATE_QUAD
+
+    local min = quad.Min
+    local max = quad.Max - 0.1
+
+    local quadVertices = {
+        X = {
+            {0, min, min},
+            {0, max, min},
+            {0, max, max},
+            {0, min, max}
+        },
+        Y = {
+            {min, 0, min},
+            {max, 0, min},
+            {max, 0, max},
+            {min, 0, max}
+        },
+        Z = {
+            {min, min, 0},
+            {max, min, 0},
+            {max, max, 0},
+            {min, max, 0}
+        }
+    }
+
+    --- @type Draw3D.Primitive[]
+    local primitives = {
+    }
+
+    for axisName, vertices in pairs(quadVertices) do
+        --- @type Draw3D.Primitive
+        local prim = {
+            Type = "Quad",
+            Vertices = vertices,
+            Color = self.Visualizer:GetDefaultColor(axisName),
+            Thickness = 1.0,
+            Visible = false,
+            Transform = self.Transform,
+            Filled = true,
+            Name = axisName .. "Quad",
+            Outline = true,
+            OutlineColor = self.Visualizer:GetHoveredColor(axisName),
+            OutlineThickness = 5
+        }
+
+        self.Primitives[axisName .. "Quad"] = prim
+    end
+
+    primitives[#primitives+1] = {
+        Type = "Sphere",
+        Vertices = { {0, 0, 0} },
+        Radius = picker_constants.CENTER_SPHERE.Radius,
+        Color = {0.7, 0.7, 0.7, 0.7},
+        Transform = self.Transform,
+        Thickness = 3,
+    }
+
+    self.Primitives["CenterCircle"] = primitives[#primitives]
+
+    primitives[#primitives+1] = {
+        Type = "Sphere",
+        Vertices = { {0, 0, 0} },
+        Radius = picker_constants.BOUNDING_SPHERE.Radius,
+        Color = {0.7, 0.7, 0.7, 0.7},
+        Transform = self.Transform,
+        Thickness = 5,
+    }
+
+    self.Primitives["BoundingCircle"] = primitives[#primitives]
+end
+
 --- emit a zero-delta drag event
 function TransformGizmo:EmptyDrag()
-    self._delta = nil
-    self._accuDelta = nil
-    if self.ActiveMode == "Rotate" then
-        self:OnDragRotate(Vec4.new { 0, 0, 0, 0 })
-    elseif self.ActiveMode == "Translate" then
-        self:OnDragTranslate(Vec3.new { 0, 0, 0 })
+    local d = self.Drag
+    if not d then return end
+    d.SlowRaw, d.SlowAccum = nil, nil
+    if d.Mode == "Rotate" then
+        self:ApplyDelta(Vec4.new { 0, 0, 0, 0 })
+    elseif d.Mode == "Translate" then
+        self:ApplyDelta(Vec3.new { 0, 0, 0 })
     else
-        self:OnDragScale(Vec3.new { 1, 1, 1 })
+        self:ApplyDelta(Vec3.new { 1, 1, 1 })
     end
-    self:OnAction("")
+end
+
+--- Start a drag, or restart the current one with a different mode/axes.
+--- @param ray Ray|nil
+--- @param mode TransformEditorMode
+--- @param axes AxesSet|nil  nil = all three
+function TransformGizmo:BeginDrag(ray, mode, axes)
+    ray = ray or ScreenToWorldRay()
+    if not ray then
+        Warning("Gizmo:BeginDrag: Failed to get mouse ray")
+        return
+    end
+
+    local restarting = self.Drag ~= nil
+    if restarting then
+        -- since Transform is refered elsewhere, dont replace it
+        self.Transform.Translate = deepCopy(self.Drag.StartTransform.Translate)
+        self.Transform.RotationQuat = deepCopy(self.Drag.StartTransform.RotationQuat)
+        self.Transform.Scale = deepCopy(self.Drag.StartTransform.Scale)
+        self:StopWithoutCallbacks()
+        self:Hide()
+    end
+
+    local d = {
+        Mode = mode,
+        Axes = normalizeAxesSet(mode, axes or (self.Drag and self.Drag.Axes)),
+        CameraForward = CameraHelpers.GetCameraForward(),
+        RotAccum = 0,
+        StartTransform = deepCopy(self.Transform)
+    }
+    self.Drag = d
+    self.Hover = nil
+
+    if mode == "Rotate" then
+        d.RotationAxis = self:PickRotationAxis(d)
+    end
+    d.StartHit = self:GetHit(ray)
+
+    if not restarting then self:OnDragStart() end
+    self:SetupDragging()
+    self:DragVisualize()
+end
+
+--- @param cancelled boolean
+function TransformGizmo:EndDrag(cancelled)
+    if not self.Drag then return end
+    self:StopWithoutCallbacks()          -- mostly timer / visuals
+    if cancelled then self:EmptyDrag() end
+    self:OnDragEnd(cancelled)            -- callbacks can still read self.Drag
+    self.Drag = nil
+    self:SyncVisibility()
+end
+
+-- backward compatibilities
+function TransformGizmo:StopDragging() self:EndDrag(false) end
+function TransformGizmo:CancelDragging() self:EndDrag(true) end
+function TransformGizmo:StartDragging(mouseRay, hit)
+    if self.Drag then return end
+    mouseRay = mouseRay or ScreenToWorldRay()
+    if not mouseRay then
+        Warning("Gizmo:StartDragging: Failed to get mouse ray")
+        return
+    end
+    hit = hit or self.Picker:Hit(mouseRay)
+    self:BeginDrag(mouseRay, (hit and hit.HitMode) or self:GetActiveMode(), hit and hit.Axis)
+end
+function TransformGizmo:RestartDragging(mouseRay, axes)
+    local d = self.Drag
+    if not d then return end
+    self:BeginDrag(mouseRay, d.Mode, axes or d.Axes)
+end
+
+--- Stops timers and visuals.
+function TransformGizmo:StopWithoutCallbacks()
+    local d = self.Drag
+    if d and d.TimerID then
+        Timer:Cancel(d.TimerID)
+        d.TimerID = nil
+    end
+    self.Visualizer.ScaleMultiplier = { 1.0, 1.0, 1.0 }
+    if self.circleWindow then
+        self.circleWindow.Open = false
+    end
+    RB_GLOBALS.Draw3D:MarkDirty()
 end
 
 function TransformGizmo:SetScale(scale)
     self.Visualizer.GizmoScale = scale
 end
 
-function TransformGizmo:UpdatePicker()
-    if not self.PivotPosition or not self.PivotRotation then return end
-    if not #self.PivotPosition == 3 then return end
-
-    local scale = self.Visualizer:UpdateScale(self.PivotPosition)
-    self.Picker:SetTransform(self.PivotPosition, self.PivotRotation, scale)
-end
-
-function TransformGizmo:GetPickerTransform()
-    return self.Picker.Position, self.Picker.Rotation, self.Picker.Scale
-end
-
-function TransformGizmo:StartDragging(mouseRay, hit)
-    if self.IsDragging then return end
-    mouseRay = mouseRay or ScreenToWorldRay()
-    if not mouseRay then
-        Warning("Gizmo:DragStart: Failed to get mouse ray")
-        return
-    end
-    hit = hit or self.Picker:Hit(mouseRay)
-    self.IsDragging = true
-    if hit and hit.Axis then
-        self.SelectedAxis = hit.Axis
-        --self.ActiveMode = hit.HitMode or self.ActiveMode
-    else
-        self.SelectedAxis = { X = true, Y = true, Z = true }
-    end
-    if self.ActiveMode == "Rotate" and RBTableUtils.CountMap(self.SelectedAxis) == 2 then
-        -- only rotate around one axis
-        local firstAxis = next(self.SelectedAxis)
-        self.SelectedAxis = { [firstAxis] = true }
-    end
-    self.HoveredAxis = nil
-    self.StartHit = self:GetHit(mouseRay)
-
-    self:OnDragStart()
-    self:SetupDragging()
-    self:DragVisualize()
-end
-
-function TransformGizmo:RestartDragging(mouseRay, axes)
-    mouseRay = mouseRay or ScreenToWorldRay()
-    local toAxes = self.SelectedAxis or { X = true, Y = true, Z = true }
-    if axes then
-        toAxes = axes
-    end
-
-    if self.ActiveMode == Enums.TransformEditorMode.Rotate and RBTableUtils.CountMap(axes) == 2 then
-        axes = { [next(axes)] = true }
-    end
-
-    self:StopWithoutCallbacks()
-    self:Hide()
-
-    self.SelectedAxis = toAxes
-    self.HoveredAxis = nil
-    self.IsDragging = true
-    self.StartHit = self:GetHit(mouseRay)
-    self:SetupDragging()
-    self:DragVisualize()
-end
-
-function TransformGizmo:CancelDragging()
-    self:StopWithoutCallbacks()
-    self:EmptyDrag()
-    self.IsDragging = false
-    self:OnDragEnd(true)
-
-    self:HideGizmosByMode()
-    self:ShowGizmosByMode()
+function TransformGizmo:GetTransform()
+    return self.Transform.Translate, self.Transform.RotationQuat, self.Transform.Scale
 end
 
 function TransformGizmo:SetupListeners()
@@ -169,7 +321,8 @@ end
 
 function TransformGizmo:SetupActionSubscriptions()
     self.Subscriptions["LockAxis"] = InputEvents.SubscribeKeyInput({}, function(e)
-        if not self.IsDragging then return end
+        local d = self.Drag
+        if not d then return end
         if self.Operator.IsInputting then return end
         if e.Event ~= "KeyDown" or not e.Pressed or e.Repeat then return end
 
@@ -180,19 +333,19 @@ function TransformGizmo:SetupActionSubscriptions()
         end
 
         if not GLOBAL_COORDINATE[e.Key] then return end
-        self.SelectedAxis = self.SelectedAxis or {}
+        d.Axes = d.Axes or {}
 
         local axisToLock = tostring(e.Key):sub(1, 1):upper()
 
-        local curCnt = RBTableUtils.CountMap(self.SelectedAxis)
-        if self.ActiveMode == "Rotate" then
-            if self.SelectedAxis and self.SelectedAxis[axisToLock] and curCnt == 1 then return end
+        local curCnt = countMap(d.Axes)
+        if self:GetActiveMode() == "Rotate" then
+            if d.Axes and d.Axes[axisToLock] and curCnt == 1 then return end
             self:RestartDragging(mouseRay, { [axisToLock] = true })
             return
         end
 
         local axes = { X = true, Y = true, Z = true }
-        if self.SelectedAxis and self.SelectedAxis[axisToLock] and curCnt == 1 then
+        if d.Axes and d.Axes[axisToLock] and curCnt == 1 then
             -- do nothing
         elseif e.Modifiers == "LShift" or e.Modifiers == "RShift" then
             axes[axisToLock] = nil
@@ -200,11 +353,11 @@ function TransformGizmo:SetupActionSubscriptions()
             axes = { [axisToLock] = true }
         end
 
-        local newCnt = RBTableUtils.CountMap(axes)
+        local newCnt = countMap(axes)
         local changed = curCnt ~= newCnt
         for a, _ in pairs(axes) do
             if changed then break end
-            if not self.SelectedAxis[a] then
+            if not self.Drag.Axes[a] then
                 changed = true
             end
         end
@@ -215,7 +368,7 @@ function TransformGizmo:SetupActionSubscriptions()
 
     --[[
     self.Subscriptions["MMBLockAxis"] = SubscribeMouseInput({}, function(e)
-        if not self.IsDragging then return end
+        if not self.Drag then return end
         if not e.Pressed or tonumber(e.Button) ~= 2 then return end
 
         local mouseRay = ScreenToWorldRay()
@@ -226,7 +379,7 @@ function TransformGizmo:SetupActionSubscriptions()
 
         local axisToLock = self.Picker:ClosestPlane(mouseRay)
 
-        if self.SelectedAxis and self.SelectedAxis[axisToLock] and CountMap(self.SelectedAxis) == 1 then return end
+        if self.Drag.Axes and self.Drag.Axes[axisToLock] and CountMap(self.Drag.Axes) == 1 then return end
         local axes = { [axisToLock] = true }
 
         self:RestartDragging(mouseRay, axes)
@@ -234,7 +387,7 @@ function TransformGizmo:SetupActionSubscriptions()
     ]]
 
     self.Subscriptions["DragStart"] = InputEvents.SubscribeMouseInput({}, function(e)
-        if e.Button == 1 and e.Pressed and self.Picker and not self.IsDragging then
+        if e.Button == 1 and e.Pressed and self.Picker and not self.Drag then
             local mouseRay = ScreenToWorldRay()
             if not mouseRay then
                 Warning("Gizmo:DragStart: Failed to get mouse ray")
@@ -242,8 +395,7 @@ function TransformGizmo:SetupActionSubscriptions()
             end
             local hit = self.Picker:Hit(mouseRay)
             if not hit or not hit.Axis then return end
-            self.ActiveMode = hit.HitMode or self.ActiveMode
-            self:StartDragging(mouseRay, hit)
+            self:BeginDrag(mouseRay, hit.HitMode or self:GetActiveMode(), hit.Axis)
         end
     end)
 
@@ -252,12 +404,12 @@ function TransformGizmo:SetupActionSubscriptions()
     local cancelKeys = {
         [keyEnums.ESCAPE] = true,
         [keyEnums.RMB] = true,
-    } 
+    }
 
     self.Subscriptions["DragCancel"] = InputEvents.SubscribeKeyAndMouse(function(e)
-        if not self.IsDragging then return end
+        if not self.Drag then return end
         if e.Pressed and cancelKeys[e.Key] then
-            self:CancelDragging()
+            self:EndDrag(true)
         end
     end)
 
@@ -268,18 +420,17 @@ function TransformGizmo:SetupActionSubscriptions()
     }
 
     self.Subscriptions["DragEnd"] = InputEvents.SubscribeKeyAndMouse(function (e)
-        if not self.IsDragging then return end
+        if not self.Drag then return end
         if (not e.Pressed and e.Key == "LMB") or (e.Pressed and confirmKeys[e.Key]) then
-            self:StopDragging()
+            self:EndDrag(false)
         end
     end)
 end
 
 function TransformGizmo:SetupIdleTimers()
     local lastRay = nil
-
     self.Timers["DetectHover"] = Timer:EveryFrame(function(timerID)
-        if self.IsDragging or not self.Picker then return end
+        if self.Drag then return end
         local mouseRay = ScreenToWorldRay()
         if not mouseRay then return end
         if lastRay and mouseRay == lastRay then return end
@@ -287,26 +438,31 @@ function TransformGizmo:SetupIdleTimers()
 
         local hit = self.Picker:Hit(mouseRay)
         if hit and hit.Axis then
-            self.HoveredAxis = hit.Axis
-            self.ActiveMode = hit.HitMode or self.ActiveMode
+            local mode = hit.HitMode or self:GetActiveMode()
+            self.Hover = { Axes = hit.Axis, Mode = mode }
+            self.LastHoverMode = mode
         else
-            self.HoveredAxis = nil
+            self.Hover = nil
         end
+
         self:Visualize()
     end)
 
     self.Timers["Stick"] = Timer:EveryFrame(function(timerID)
-        if self.IsDragging then return end
+        if self.Drag then return end
 
         local pos, rot = self:GetPivot()
+        self.Transform.Translate = pos
+        self.Transform.RotationQuat = rot
+        local scale = self.Visualizer:UpdateScale(pos)
+        self.Transform.Scale = { scale, scale, scale }
         local allGuids = {}
-        for _, guid in pairs(self.SavedGizmos) do
+        for _, guid in pairs(self.ModeToGizmo) do
             table.insert(allGuids, guid)
         end
 
-        self.PivotPosition = pos
-        self.PivotRotation = rot
-        self:UpdatePicker()
+        self.Picker:MarkTransformDirty()
+        RB_GLOBALS.Draw3D:MarkDirty()
 
         local transforms = {}
         for _, guid in ipairs(allGuids) do
@@ -329,58 +485,50 @@ end
 
 function TransformGizmo:DeleteItem()
     local guidlist = {}
-    for _, guid in pairs(self.SavedGizmos) do
+    for _, guid in pairs(self.ModeToGizmo) do
         table.insert(guidlist, guid)
     end
     self:StopListeners()
     NetChannel.Delete:SendToServer({ Guid = guidlist })
-    self.SavedGizmos = {}
+    self.ModeToGizmo = {}
 end
 
 function TransformGizmo:CreateItem()
-    if self.Mode == "Transform" then
-        for _, mode in ipairs({ "Translate", "Rotate", "Scale" }) do
-            self:CreateModeItem(mode)
+    if not self.PrimitivesSubmitted then
+        local draw = RB_GLOBALS.Draw3D
+        for primName, prim in pairs(self.Primitives) do
+            draw:AddPrimitive(prim)
         end
-        return
+        self.PrimitivesSubmitted = true
     end
-    self:CreateModeItem(self.Mode)
+
+    for _, mode in ipairs({ "Translate", "Rotate", "Scale" }) do
+        self:CreateModeItem(mode)
+    end
 end
 
 function TransformGizmo:CreateModeItem(mode)
-    if self.SavedGizmos[mode] and EntityHelpers.EntityExists(self.SavedGizmos[mode]) then
-        NetChannel.SetAttributes:SendToServer({
-            Guid = self.SavedGizmos[mode],
-            Attributes = {
-                Visible = true,
-            }
-        })
+    if not EntityHelpers.EntityExists(self.ModeToGizmo[mode]) then
+        NetChannel.Delete:SendToServer({ Guid = self.ModeToGizmo[mode] })
+        self.ModeToGizmo[mode] = nil
+    elseif self.ModeToGizmo[mode] then
         return
-    elseif self.SavedGizmos[mode] then
-        -- make sure it's dead
-        NetChannel.Delete:SendToServer({ Guid = self.SavedGizmos[mode] })
-        self.SavedGizmos[mode] = nil
     end
 
     NetChannel.ManageGizmo:RequestToServer({
         GizmoType = mode,
-        Position = self.PivotPosition or { 0, 0, 0 }
+        Position = self.Transform.Translate or { 0, 0, 0 }
     }, function(response)
         if not response or not response.Guid then
             Warning("Gizmo:CreateModeItem: Failed to create gizmo of mode '" .. tostring(mode) .. "'")
             return
         end
-        self.SavedGizmos[mode] = response.Guid
+        self.ModeToGizmo[mode] = response.Guid
 
         RBUtils.WaitUntil(function()
-            return VisualHelpers.GetEntityVisual(self.SavedGizmos[mode]) ~= nil
+            return VisualHelpers.GetEntityVisual(self.ModeToGizmo[mode]) ~= nil
         end, function()
-            NetChannel.SetAttributes:SendToServer({
-                Guid = self.SavedGizmos[mode],
-                Attributes = {
-                    Visible = true,
-                }
-            })
+            self:SyncVisibility()
         end)
     end)
 end
@@ -398,65 +546,25 @@ function TransformGizmo:CycleMode()
     self:SetMode(modes[nextIndex])
 end
 
-function TransformGizmo:HideGizmosByActiveMode()
-    local gizmos = {}
-    for mode, guid in pairs(self.SavedGizmos) do
-        if mode ~= self.ActiveMode then
-            table.insert(gizmos, guid)
-        end
+local function visibleModes(mode)
+    if mode == "Transform" then
+        return { "Translate", "Rotate", "Scale" }
+    else
+        return { mode }
     end
-    NetChannel.SetAttributes:SendToServer({
-        Guid = gizmos,
-        Attributes = {
-            Visible = false,
-        }
-    })
 end
 
-function TransformGizmo:ShowGizmosByActiveMode()
-    local gizmos = {}
-    for mode, guid in pairs(self.SavedGizmos) do
-        if mode == self.ActiveMode then
-            table.insert(gizmos, guid)
-        end
-    end
-    NetChannel.SetAttributes:SendToServer({
-        Guid = gizmos,
-        Attributes = {
-            Visible = true,
-        }
-    })
-end
+function TransformGizmo:SyncVisibility()
+    local show, hide = {}, {}
+    local mode = self.Drag and self:GetActiveMode() or self.Mode
+    local shown = {}
+    for _, m in ipairs(visibleModes(mode)) do shown[m] = true end
 
-function TransformGizmo:HideGizmosByMode()
-    local gizmos = {}
-    if self.Mode == "Transform" then return end
-    for mode, guid in pairs(self.SavedGizmos) do
-        if mode ~= self.Mode then
-            table.insert(gizmos, guid)
-        end
+    for m, guid in pairs(self.ModeToGizmo) do
+        table.insert(shown[m] and show or hide, guid)
     end
-    NetChannel.SetAttributes:SendToServer({
-        Guid = gizmos,
-        Attributes = {
-            Visible = false,
-        }
-    })
-end
-
-function TransformGizmo:ShowGizmosByMode()
-    local gizmos = {}
-    for mode, guid in pairs(self.SavedGizmos) do
-        if self.Mode == "Transform" or mode == self.Mode then
-            table.insert(gizmos, guid)
-        end
-    end
-    NetChannel.SetAttributes:SendToServer({
-        Guid = gizmos,
-        Attributes = {
-            Visible = true,
-        }
-    })
+    if #show > 0 then NetChannel.SetAttributes:SendToServer({ Guid = show, Attributes = { Visible = true } }) end
+    if #hide > 0 then NetChannel.SetAttributes:SendToServer({ Guid = hide, Attributes = { Visible = false } }) end
 end
 
 function TransformGizmo:SetMode(mode)
@@ -465,43 +573,14 @@ function TransformGizmo:SetMode(mode)
         return
     end
     if mode and mode ~= self.Mode then
-        local ifRestart = self.IsDragging
-        if self.IsDragging then
+        local ifRestart = self.Drag
+        if self.Drag then
             self:EmptyDrag()
-            --self:StopWithoutCallbacks()
         end
 
         self.Mode = mode
-        if mode ~= "Transform" then
-            self.ActiveMode = mode
-        end
         self:CreateItem()
-        self:HideGizmosByMode()
-        if ifRestart then
-            self:RestartDragging()
-        end
-    end
-end
-
-function TransformGizmo:SetActiveMode(mode)
-    if not Enums.TransformEditorMode[mode] then
-        Warning("Gizmo:SetActiveMode: Invalid mode '" .. tostring(mode) .. "'")
-        return
-    end
-    if mode == "Transform" then
-        Warning("Gizmo:SetActiveMode: Cannot set active mode to 'Transform'")
-        return
-    end
-    if mode and mode ~= self.ActiveMode then
-        local ifRestart = self.IsDragging
-        if self.IsDragging then
-            self:EmptyDrag()
-            --self:StopWithoutCallbacks()
-        end
-
-        self.ActiveMode = mode
-        self:CreateModeItem(mode)
-        self:HideGizmosByActiveMode()
+        self:SyncVisibility()
         if ifRestart then
             self:RestartDragging()
         end
@@ -510,86 +589,52 @@ end
 
 --#region math
 
-local lastDraw = 0
-
-function TransformGizmo:PickRotationAxis(cnt, pickerAxes)
-    cnt = cnt or RBTableUtils.CountMap(self.SelectedAxis)
-    pickerAxes = pickerAxes or self.Picker:GetAxes()
-    local axis = Vec3.new({0, 0, 0})
-    if cnt == 1 or cnt == 2 then
-        for a, _ in pairs(self.SelectedAxis) do
-            axis = pickerAxes[a]
-            break
-        end
-    elseif cnt == 3 then
-        axis = self.cachedCameraForward or CameraHelpers.GetCameraForward()
-    else
-        Warning("Gizmo:GetHit: Invalid axis count for rotation: " .. tostring(cnt))
+--- @param d TransformGizmo.DragState
+--- @return Vec3
+function TransformGizmo:PickRotationAxis(d)
+    if countMap(d.Axes) >= 3 then
+        return d.CameraForward
     end
-    self.cachedRotationAxis = axis
-    return axis
+    return self.Picker:GetAxes()[next(d.Axes)]
 end
 
 --- @param ray Ray
 --- @return Hit
 function TransformGizmo:GetHit(ray)
-    local cnt = RBTableUtils.CountMap(self.SelectedAxis or {})
-    if cnt == 0 then
-        Debug("Gizm:GetHit: No Axis ")
-        return Hit.new(self.Picker.Position, nil, 0, nil)
+    local function fallback(msg)
+        Warning("Gizmo:GetHit: No hit detected, falling back to gizmo origin. " .. (msg or ""))
+        return Hit.new(self.Transform.Translate, nil, 0, nil)
     end
 
-    local hit = nil
-    local pickerAxes = self.Picker:GetAxes()
-    local axis = nil
-    if self.ActiveMode == "Rotate" then
-        axis = self:PickRotationAxis(cnt, pickerAxes)        
+    local d = self.Drag
+    if not d then return fallback("Drag state not found") end
 
-        hit = self.Picker:HitPlaneByNormal(ray, axis)
-        --- @diagnostic disable-next-line
-        if not hit then hit = Hit.new(self.Picker:ProjectPointOnPlanePerpToAxis(ray.Origin, next(self.SelectedAxis)), nil,
-        0, nil) end
+    local cnt = countMap(d.Axes)
+    if cnt == 0 then
+        return fallback("No Axis")
+    end
+
+    local hit
+    if d.Mode == "Rotate" then
+        hit = self.Picker:HitPlaneByNormal(ray, d.RotationAxis)
+        if not hit then
+            hit = Hit.new(self.Picker:ProjectPointOnPlanePerpToAxis(ray.Origin, next(d.Axes) or "X"), nil, 0, nil)
+        end
+    elseif cnt == 1 then
+        -- https://underdisc.net/blog/6_gizmos/index.html
+        local p = self.Picker:ClosestPointOnAxis(ray, next(d.Axes) or "X")
+        hit = Hit.new(p, nil, (p - ray.Origin):Length(), nil)
+    elseif cnt == 2 then
+        hit = self.Picker:HitPlaneByAxes(ray, d.Axes)
     else
-        if cnt == 1 then
-            local axisName = nil
-            for a, _ in pairs(self.SelectedAxis) do
-                axisName = a
-                break
-            end
-            -- https://underdisc.net/blog/6_gizmos/index.html
-            local p = self.Picker:ClosestPointOnAxis(ray, axisName)
-            hit = Hit.new(p, nil, (p - ray.Origin):Length(), nil)
-            axis = pickerAxes[axisName]
-        elseif cnt == 2 then
-            hit = self.Picker:HitPlaneByAxes(ray, self.SelectedAxis)
-        elseif cnt == 3 then
-            local normal = self.cachedCameraForward or CameraHelpers.GetCameraForward()
-            if self.StartHit then
-                hit = ray:IntersectPlane(self.StartHit.Position, normal, true)
-            else
-                hit = self.Picker:HitPlaneByNormal(ray, normal)
-            end
+        if d.StartHit then
+            hit = ray:IntersectPlane(d.StartHit.Position, d.CameraForward, true)
         else
-            Warning("Gizmo:GetHit: Invalid axis count for translation/scale: " .. tostring(cnt))
-            return Hit.new(self.Picker.Position, nil, 0, nil)
+            hit = self.Picker:HitPlaneByNormal(ray, d.CameraForward)
         end
     end
 
-    if false and hit and Ext.Timer.MonotonicTime() - lastDraw > 1000 then
-        NetChannel.Visualize:RequestToServer({
-            Type = "Point",
-            Position = hit.Position,
-            Duration = 1000
-        }, function(response)
-        end)
-        lastDraw = Ext.Timer.MonotonicTime()
-        --Debug("Gizmo:GetHit: Hit at ", hit.Position and tostring(hit.Position) or "nil")
-    end
-
-    if not hit or not hit.Position then
-        return Hit.new(self.Picker.Position, nil, 0, nil)
-    end
-
+    if not hit or not hit.Position then return fallback("Failed to get hit position") end
     return hit
 end
 
@@ -613,7 +658,7 @@ end
 --- @param selectedAxes table<TransformAxis, boolean>
 --- @param origin Vec3
 --- @return number
-local function CalcScaleChange(startHit, hit, selectedAxes, axes, origin)
+local function calcScaleChange(startHit, hit, selectedAxes, axes, origin)
     local sV = startHit.Position - origin
     local eV = hit.Position - origin
     local cnt = RBTableUtils.CountMap(selectedAxes or {})
@@ -626,61 +671,64 @@ end
 --- @param ray Ray
 --- @return Vec3|QuatInfo|nil
 function TransformGizmo:GetDelta(ray)
+    local d = self.Drag
+    if not d then
+        Warning("Gizmo:GetDelta: No drag state found")
+        return nil 
+    end
+
     local hit = self:GetHit(ray)
-    if not hit or not hit.Position then return nil end
-    local startHit = self.StartHit
+    if not hit or not hit.Position then
+        Warning("Gizmo:GetDelta: Failed to get hit")
+        return nil
+    end
+
+    local startHit = d.StartHit
     if not startHit then
         Warning("Gizmo:GetDelta: No start hit recorded")
         return nil
     end
 
     local axes = self.Picker:GetAxes()
-    local gizmoOrigin = Vec3.new(self.Picker.Position)
-    local delta = nil
-    if self.ActiveMode == "Translate" then
-        delta = hit.Position - startHit.Position
-    elseif self.ActiveMode == "Rotate" then
-        local startDir = (startHit.Position - gizmoOrigin):Normalize()
-        local dir = (hit.Position - gizmoOrigin):Normalize()
+    local origin = Vec3.new(self.Transform.Translate)
+    local mode = d.Mode
+    if mode == "Translate" then
+        return (hit.Position - startHit.Position)
+    elseif mode == "Rotate" then
+        local startDir = (startHit.Position - origin):Normalize()
+        local dir = (hit.Position - origin):Normalize()
+        local axisVec = d.RotationAxis
 
-        local axisVec = self.cachedRotationAxis or self:PickRotationAxis()
-
-        -- current signed angle (radians) between startDir and dir around axisVec
         local curAngle = signedAngleBetween(startDir, dir, axisVec)
+        d.RotLastAngle = d.RotLastAngle or curAngle
 
-        self._rotLastAngle = self._rotLastAngle or curAngle
-        self._rotAccum = self._rotAccum or 0
-
-        local diff = curAngle - self._rotLastAngle
-
-        -- Unwrap the diff to be within (-pi, pi] to handle wrap-around
+        -- unwrap into (-pi, pi] so crossing the +-pi seam doesn't jump
+        local diff = curAngle - d.RotLastAngle
         if diff > math.pi then
             diff = diff - 2 * math.pi
         elseif diff <= -math.pi then
             diff = diff + 2 * math.pi
         end
 
-        self._rotAccum = self._rotAccum + diff
+        d.RotAccum = d.RotAccum + diff
+        d.RotLastAngle = curAngle
 
-        self._rotLastAngle = curAngle
-
-        delta = { axisVec[1], axisVec[2], axisVec[3], self._rotAccum } -- as QuatInfo
-    elseif self.ActiveMode == "Scale" then
-        delta = Vec3.new { 1, 1, 1 }
-        local scaleValue = CalcScaleChange(startHit, hit, self.SelectedAxis, axes, gizmoOrigin)
-
+        return { axisVec[1], axisVec[2], axisVec[3], d.RotAccum } -- QuatInfo
+    elseif mode == "Scale" then
+        local scaleValue = calcScaleChange(startHit, hit, d.Axes, axes, origin)
         local scaleVec = Vec3.new { 1, 1, 1 }
-        for axisName, _ in pairs(self.SelectedAxis or {}) do
+        for axisName, _ in pairs(d.Axes or {}) do
             local idx = AxisIndexMap[axisName]
             if idx then
                 scaleVec[idx] = scaleValue
             end
         end
 
-        delta = scaleVec
+        return scaleVec
     end
 
-    return delta
+    Warning("Gizmo:GetDelta: Unknown mode '" .. tostring(mode) .. "'")
+    return nil
 end
 
 --#endregion math
@@ -780,20 +828,28 @@ function TransformGizmo:BuildRotatePointer(cameraHandle)
     self._circleAngleStep = angleStep
 end
 
+local colorLookup = {}
 --- @param o TransformGizmo
---- @param selectedAxis table<TransformAxis, boolean>
+--- @param selectedAxis AxesSet
 --- @return vec4 activeLineColor, vec4 startLineColor
 local function getActiveLineColorAndStartLineColor(o, selectedAxis)
-    local selectedAxisName = "X"
+    local selectedAxisName = selectedAxis and next(selectedAxis)
+
+    if colorLookup[selectedAxisName] then
+        return colorLookup[selectedAxisName][1], colorLookup[selectedAxisName][2]
+    end
 
     for axisName in pairs(selectedAxis) do
         selectedAxisName = axisName
         break
     end
 
-    return o.Visualizer:GetHighlightColor(selectedAxisName), ColorUtils.AdjustColor(o.Visualizer:GetDefaultColor(selectedAxisName), 0, -0.1)
+    colorLookup[selectedAxisName] = {o.Visualizer:GetHighlightColor(selectedAxisName), ColorUtils.AdjustColor(o.Visualizer:GetDefaultColor(selectedAxisName), 0, -0.1)}
+
+    return colorLookup[selectedAxisName][1], colorLookup[selectedAxisName][2]
 end
 
+--- @param angle number
 function TransformGizmo:VisualizeRotatePointer(angle)
     local camera = RBGetCamera()
     if not camera then return end
@@ -820,7 +876,7 @@ function TransformGizmo:VisualizeRotatePointer(angle)
     local trailColor = rounds == 0 and {0, 0, 0, 0} or ColorUtils.AdjustColor(baseCircleColor, 0, 0, da * rounds)
     local activeColor = ColorUtils.AdjustColor(baseCircleColor, 0, 0, da * (rounds + 1))
 
-    local activeLineColor, startLineColor = getActiveLineColorAndStartLineColor(self, self.SelectedAxis)
+    local activeLineColor, startLineColor = getActiveLineColorAndStartLineColor(self, self.Drag.Axes)
 
     --_P("Start Ang  :" .. math.deg(startAng))
     --_P("Offset Ang :" .. math.deg(offset))
@@ -927,26 +983,28 @@ end
 --#endregion rotation visualizations
 
 function TransformGizmo:SetupDragging()
-    self._accuDelta = nil
-    self.cachedCameraForward = CameraHelpers.GetCameraForward()
+    local d = self.Drag
+    if not d then
+        Warning("Gizmo: Trying to setup dragging without a drag state")    
+        return
+    end
     
-    if self.ActiveMode == "Rotate" and RBTableUtils.CountMap(self.SelectedAxis) < 3 then
-        self.cachedRotationAxis = self:PickRotationAxis()
-        local pickerPos = Vec3.new(self.Picker.Position)
-        local pickerRot = Quat.new(self.Picker.Rotation)
+    if d.Mode == "Rotate" and countMap(d.Axes) < 3 then
+        local pickerPos = Vec3.new(self.Transform.Translate)
+        local pickerRot = Quat.new(self.Transform.RotationQuat)
         local quatFrom = Ext.Math.QuatRotateAxisAngle
-        if self.SelectedAxis.X then
+        if d.Axes.X then
             pickerRot = Quat.new(quatFrom(pickerRot, {0, 0, 1}, -math.pi / 2))
-        elseif self.SelectedAxis.Y then
+        elseif d.Axes.Y then
             -- do nothing
-        elseif self.SelectedAxis.Z then
+        elseif d.Axes.Z then
             pickerRot = Quat.new(quatFrom(pickerRot, {1, 0, 0}, math.pi / 2))
         end
         local mul = Ext.Math.Mul
         local translate = Ext.Math.BuildTranslation
         local rotation = Ext.Math.QuatToMat4
         self._circleTR = mul(translate(pickerPos), rotation(pickerRot))
-        self._startOffsetFromX = signedAngleBetween(pickerRot:Rotate(Vec3.new(1, 0, 0)), (self.StartHit.Position - pickerPos):Normalize(), self.cachedRotationAxis)
+        self._startOffsetFromX = signedAngleBetween(pickerRot:Rotate(Vec3.new(1, 0, 0)), (d.StartHit.Position - pickerPos):Normalize(), d.RotationAxis)
         if self._startOffsetFromX < 0 then self._startOffsetFromX = self._startOffsetFromX + math.pi * 2 end
         self:BuildRotatePointer(RBGetCamera())
         self.circleWindow.Open = true
@@ -954,13 +1012,11 @@ function TransformGizmo:SetupDragging()
         
     end
 
-    self:HideGizmosByActiveMode()
-    self:ShowGizmosByActiveMode()
+    self:SyncVisibility()
 
-    self.DraggingTimer = Timer:EveryFrame(function(timerID)
-        if not self.IsDragging or not self.Picker or not self.StartHit or not self.SelectedAxis then
-            self:StopDragging()
-            Debug("Gizmo: Stopped dragging due to invalid state")
+    d.TimerID = Timer:EveryFrame(function(timerID)
+        if not self.Drag then
+            Warning("Gizmo: Stopped dragging due to invalid state")
             return UNSUBSCRIBE_SYMBOL
         end
 
@@ -971,12 +1027,15 @@ function TransformGizmo:SetupDragging()
 
         local mouseRay = ScreenToWorldRay()
         if not mouseRay then
-            Warning("Gizmo:SetupDragging: Failed to get mouse ray")
+            Warning("Gizmo: Failed to get mouse ray")
             return
         end
 
         local delta = self:GetDelta(mouseRay)
-        if not delta then return end
+        if not delta then
+            Warning("Gizmo: Failed to get delta")
+            return
+        end
 
         delta = self:StepDelta(delta)
 
@@ -990,32 +1049,32 @@ function TransformGizmo:SetupDragging()
 end
 
 function TransformGizmo:ApplyDelta(delta)
-    local pickerPos = self.Picker.Position
-    local pickerRot = self.Picker.Rotation
-    if self.ActiveMode == "Rotate" then
-        delta = delta --[[@as QuatInfo ]]
-        if self.SelectedAxis and RBTableUtils.CountMap(self.SelectedAxis) < 3 then
+    local d = self.Drag
+    local mode = d.Mode
+
+    if mode == "Rotate" then
+        if d.Axes and countMap(d.Axes) < 3 then
             self:VisualizeRotatePointer(delta[4], Vec3.new(delta[1], delta[2], delta[3]))
         end
         self:OnDragRotate(delta)
-    elseif self.ActiveMode == "Translate" then
-        delta = delta --[[@as Vec3 ]]
+    elseif mode == "Translate" then
         self:OnDragTranslate(delta)
-        if self.SavedGizmos.Translate == nil then
-            Warning("Gizmo:SetupDragging: No saved gizmo for Translate")
+        local guid = self.ModeToGizmo.Translate
+        if guid == nil then
         else
+            local start = Vec3.new(d.StartTransform.Translate)
+            self.Transform.Translate = start + delta
             NetChannel.SetTransform:SendToServer({
-                Guid = self.SavedGizmos.Translate,
+                Guid = guid,
                 Transforms = {
-                    [self.SavedGizmos.Translate] = {
-                        Translate = pickerPos + delta,
-                        RotationQuat = pickerRot,
+                    [guid] = {
+                        Translate = self.Transform.Translate
                     }
                 }
             })
+            RB_GLOBALS.Draw3D:MarkDirty()
         end
-    elseif self.ActiveMode == "Scale" then
-        delta = delta --[[@as Vec3 ]]
+    elseif mode == "Scale" then
         self.Visualizer.ScaleMultiplier = delta
         self:OnDragScale(delta)
     end
@@ -1025,11 +1084,12 @@ end
 --- @param delta Vec3|QuatInfo
 --- @return Vec3|QuatInfo
 function TransformGizmo:StepDelta(delta)
-    if self.ActiveMode == "Translate" then
+    local mode = self.Drag.Mode
+    if mode == "Translate" then
         delta = delta * self.Step
-    elseif self.ActiveMode == "Rotate" then
+    elseif mode == "Rotate" then
         delta[4] = delta[4] * self.Step
-    elseif self.ActiveMode == "Scale" then
+    elseif mode == "Scale" then
         local scaleVec = Vec3.new { 1, 1, 1 }
         delta = scaleVec + (delta - scaleVec) * self.Step
     end
@@ -1038,89 +1098,60 @@ end
 
 local lerpFactor = 0.1
 
---- @type table<TransformEditorMode, fun(o: TransformGizmo, delta: Vec3|number|QuatInfo): (Vec3|number|QuatInfo|nil)>
-local slowDownhandlers = {
-    --- @param o TransformGizmo
-    --- @param delta Vec3
-    --- @return Vec3|nil
-    Translate = function(o, delta)
-        if o.InputStates.SlowDown and not o._delta then
-            o._delta = delta
-        elseif o.InputStates.SlowDown and o._delta then
-            delta = (delta - o._delta) * lerpFactor + o._delta
-        elseif o._delta and not o.InputStates.SlowDown then
-            o:RegetStartHit()
-            delta = (delta - o._delta) * lerpFactor + o._delta
-            o._accuDelta = (o._accuDelta or Vec3.new { 0, 0, 0 }) + delta
-            o._delta = nil
-            return
-        end
-
-        if o._accuDelta then
-            delta = o._accuDelta + delta
-        end
-        return delta
-    end,
-
-    --- @param o TransformGizmo
-    --- @param delta QuatInfo
-    --- @return QuatInfo|nil
-    Rotate = function(o, delta)
-        local deltaAngle = delta[4]
-        if o.InputStates.SlowDown and not o._delta then
-            o._delta = deltaAngle
-        elseif o.InputStates.SlowDown and o._delta then
-            deltaAngle = (deltaAngle - o._delta) * lerpFactor + o._delta
-        elseif o._delta and not o.InputStates.SlowDown then
-            o:RegetStartHit()
-            deltaAngle = (deltaAngle - o._delta) * lerpFactor + o._delta
-            o._accuDelta = (o._accuDelta or 0) + deltaAngle
-            o._delta = nil
-            return
-        end
-
-        delta[4] = deltaAngle
-        if o._accuDelta then
-            return { delta[1], delta[2], delta[3], o._accuDelta + deltaAngle }
-        end
-        return delta
-    end,
-
-    --- @param o TransformGizmo
-    --- @param delta Vec3
-    --- @return Vec3|nil
-    Scale = function(o, delta)
-        if o.InputStates.SlowDown and not o._delta then
-            o._delta = delta
-        elseif o.InputStates.SlowDown and o._delta then
-            delta = (delta - o._delta) * lerpFactor + o._delta
-        elseif o._delta and not o.InputStates.SlowDown then
-            o:RegetStartHit()
-            delta = (delta - o._delta) * 0.1 + o._delta
-            o._accuDelta = (o._accuDelta or Vec3.new { 1, 1, 1 }) * delta
-            o._delta = nil
-            return
-        end
-
-        if o._accuDelta then
-            delta = o._accuDelta * delta
-        end
-        return delta
-    end,
+-- delta is formatted differently
+local slowOps = {
+    Translate = {
+        read     = function(delta) return delta end,
+        write    = function(_, v) return v end,
+        identity = function() return Vec3.new { 0, 0, 0 } end,
+        combine  = function(a, b) return a + b end,
+    },
+    Rotate = {
+        read     = function(delta) return delta[4] end,
+        write    = function(delta, v) return { delta[1], delta[2], delta[3], v } end,
+        identity = function() return 0 end,
+        combine  = function(a, b) return a + b end,
+    },
+    Scale = {
+        read     = function(delta) return delta end,
+        write    = function(_, v) return v end,
+        identity = function() return Vec3.new { 1, 1, 1 } end,
+        combine  = function(a, b) return a * b end,
+    },
 }
 
---- @param delta Vec3|number|QuatInfo
---- @return Vec3|number|QuatInfo|nil
+--- @param delta Vec3|QuatInfo
+--- @return Vec3|QuatInfo|nil  nil = skip this frame
 function TransformGizmo:LerpDelta(delta)
-    local handler = slowDownhandlers[self.ActiveMode]
-    if handler then
-        return handler(self, delta)
+    local d = self.Drag
+    local ops = slowOps[d.Mode]
+    if not ops then return delta end
+
+    local v = ops.read(delta)
+
+    if self.InputStates.Shift then
+        if d.SlowRaw == nil then
+            d.SlowRaw = v
+        else
+            v = (v - d.SlowRaw) * lerpFactor + d.SlowRaw
+        end
+    elseif d.SlowRaw ~= nil then
+        v = (v - d.SlowRaw) * lerpFactor + d.SlowRaw
+        d.SlowAccum = ops.combine(d.SlowAccum or ops.identity(), v)
+        d.SlowRaw = nil
+        self:RegetStartHit()
+        return nil
     end
-    return delta
+
+    if d.SlowAccum ~= nil then
+        v = ops.combine(d.SlowAccum, v)
+    end
+    return ops.write(delta, v)
 end
 
 function TransformGizmo:RegetStartHit()
-    if not self.IsDragging then
+    local d = self.Drag
+    if not d then
         Warning("Gizmo:RegetStartHit: Not dragging")
         return
     end
@@ -1129,31 +1160,9 @@ function TransformGizmo:RegetStartHit()
         Warning("Gizmo:RegetStartHit: Failed to get mouse ray")
         return
     end
-    self.StartHit = self:GetHit(mouseRay)
-    self._rotLastAngle = nil
-    self._rotAccum = 0
-end
-
-function TransformGizmo:StopDragging()
-    self:StopWithoutCallbacks()
-    self:OnDragEnd()
-    self.IsDragging = false
-
-    self:HideGizmosByMode()
-    self:ShowGizmosByMode()
-end
-
-function TransformGizmo:StopWithoutCallbacks()
-    Timer:Cancel(self.DraggingTimer)
-    self.DraggingTimer = nil
-    self.SelectedAxis = nil
-    self.StartHit = nil
-    self._rotLastAngle = nil
-    self._rotAccum = nil
-    self._accuDelta = nil
-    self._delta = nil
-    self.Visualizer.ScaleMultiplier = { 1.0, 1.0, 1.0 }
-    self.circleWindow.Open = false
+    d.StartHit = self:GetHit(mouseRay)
+    d.RotLastAngle = nil
+    d.RotAccum = 0
 end
 
 function TransformGizmo:OnDragStart() end
@@ -1183,61 +1192,127 @@ function TransformGizmo:StopListeners()
     end
 end
 
+function TransformGizmo:_resetPrimColors()
+    self.Primitives.XQuad.Color = self.Visualizer:GetDefaultColor("X")
+    self.Primitives.YQuad.Color = self.Visualizer:GetDefaultColor("Y")
+    self.Primitives.ZQuad.Color = self.Visualizer:GetDefaultColor("Z")
+    self.Primitives.BoundingCircle.Color[4] = 0.5
+    self.Primitives.CenterCircle.Color[4] = 0.5
+end
+
+function TransformGizmo:_hideAllPrimitives()
+    for _, v in pairs(self.Primitives) do
+        v.Visible = false
+    end
+end
+
+--- this function current manage primitives' visibility
 function TransformGizmo:Visualize(guid)
-    guid = guid or self.SavedGizmos[self.ActiveMode]
+    local mode = self:GetActiveMode()
+    guid = guid or self.ModeToGizmo[mode]
     if not EntityHelpers.EntityExists(guid) then return end
-    local pos = { RBGetPosition(guid) }
-    if #pos == 3 then
-        self.Visualizer:UpdateScale(pos)
+
+    self:_hideAllPrimitives()
+    self:_resetPrimColors()
+    for _, other in pairs(self.ModeToGizmo) do
+        self.Visualizer:ResetGizmo(other)
     end
 
-    local selectedAxis = RBUtils.DeepCopy(self.SelectedAxis)
-    if RBTableUtils.CountMap(selectedAxis) > 2 and self.ActiveMode == "Rotate" then
-        --- treat as single-axis rotation on closest axis
-        selectedAxis = {}
-    end
+    local d = self.Drag
+    if d then
+        local axes = d.Axes
+        local cnt = countMap(axes)
 
-    if self.SelectedAxis then
-        for axis, _ in pairs(selectedAxis or {}) do
+
+        for axis, _ in pairs(axes or {}) do
             self.Visualizer:HighLightGizmoAxis(axis, guid)
         end
-        for _, axis in pairs({ "X", "Y", "Z" }) do
-            if not (selectedAxis and selectedAxis[axis]) then
-                if self.ActiveMode == "Translate" then
-                    self.Visualizer:ResetGizmoAxis(axis, guid)
-                else
-                    self.Visualizer:HideGizmoAxis(axis, guid)
+        
+        if cnt == 1 then
+            for _, axis in pairs({ "X", "Y", "Z" }) do
+                if not (axes and axes[axis]) then
+                    if mode == "Translate" then
+                        self.Visualizer:ResetGizmoAxis(axis, guid)
+                    else
+                        self.Visualizer:HideGizmoAxis(axis, guid)
+                    end
                 end
+            end
+
+            for _, other in pairs(self.ModeToGizmo) do
+                if other ~= guid then
+                    self.Visualizer:HideGizmo(other)
+                end
+            end
+
+        elseif cnt == 2 then
+            for _, axis in pairs({ "X", "Y", "Z" }) do
+                if not (axes and axes[axis]) then
+                    self.Primitives[axis .. "Quad"].Visible = true
+                    self.Primitives[axis .. "Quad"].Color = self.Visualizer:GetHighlightColor(axis)
+                else
+                    self.Primitives[axis .. "Quad"].Visible = false
+                end
+            end
+
+        elseif cnt == 3 then
+            if mode == "Rotate" then
+                self.Visualizer:HideGizmo(guid)
+            else
             end
         end
 
-        for _, other in pairs(self.SavedGizmos) do
-            if other ~= guid then
-                self.Visualizer:HideGizmo(other)
+        return -- early return
+    end
+
+
+    local h = self.Hover
+    if h then
+        local axes = self.Hover.Axes
+        local cnt = countMap(axes or {})
+
+        if cnt == 1 then
+            for axis, _ in pairs(axes or {}) do
+                self.Visualizer:HoverGizmoAxis(axis, guid)
+            end
+        elseif cnt == 2 then
+            for _, axis in pairs(axis_names) do
+                if not axes[axis] then
+                    self.Primitives[axis .. "Quad"].Color = self.Visualizer:GetHoveredColor(axis)
+                end
+            end
+
+        elseif cnt == 3 then
+            self.Primitives.BoundingCircle.Color[4] = 0.8
+            self.Primitives.CenterCircle.Color[4] = 0.8
+        end
+
+        for _, axis in pairs({ "X", "Y", "Z" }) do
+            if not (axes and axes[axis]) then
+                self.Visualizer:ResetGizmoAxis(axis, guid)
             end
         end
+
+        for oMode, other in pairs(self.ModeToGizmo) do
+            if oMode ~= mode then
+                self.Visualizer:ResetGizmo(other)
+            end
+        end
+
+        for primName, _ in pairs(modeToPrimitives[self.Mode]) do
+            self.Primitives[primName].Visible = true
+        end
+
         return
     end
 
-    for axis, _ in pairs(self.HoveredAxis or {}) do
-        self.Visualizer:HoverGizmoAxis(axis, guid)
-    end
-
-    for _, axis in pairs({ "X", "Y", "Z" }) do
-        if not (self.HoveredAxis and self.HoveredAxis[axis]) then
-            self.Visualizer:ResetGizmoAxis(axis, guid)
-        end
-    end
-
-    for mode, other in pairs(self.SavedGizmos) do
-        if mode ~= self.ActiveMode then
-            self.Visualizer:ResetGizmo(other)
-        end
+    for primName, _ in pairs(modeToPrimitives[self.Mode]) do
+        self.Primitives[primName].Visible = true
     end
 end
 
 function TransformGizmo:Hide()
-    for _, guid in pairs(self.SavedGizmos) do
+    for _, guid in pairs(self.ModeToGizmo) do
         NetChannel.SetAttributes:SendToServer({
             Guid = guid,
             Attributes = {
@@ -1246,12 +1321,14 @@ function TransformGizmo:Hide()
         })
         self.Visualizer:HideGizmo(guid)
     end
+    self:_hideAllPrimitives()
+    RB_GLOBALS.Draw3D:Clear()
 end
 
 function TransformGizmo:Disable()
-    if self.IsDragging then
+    if self.Drag then
         self:EmptyDrag()
-        self:StopDragging()
+        self:EndDrag(false)
     end
 
     self:StopListeners()

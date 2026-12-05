@@ -64,11 +64,12 @@ function RealmBuilderMainMenu:RegisterEvents()
     meMod:RegisterEvent("DeleteAllGizmos", function (e)
         local globalEditor = RB_GLOBALS.TransformEditor
         if e.Event ~= "KeyDown" then return end
-        if globalEditor.IsDragging then return end
+        if globalEditor.GizmoDragging then return end
+        
         if not globalEditor.Gizmo.Guid then
             NetChannel.ManageGizmo:RequestToServer({ Clear = true }, function (response)
                 globalEditor.Gizmo.Guid = nil
-                globalEditor.Gizmo.SavedGizmos = {}
+                globalEditor.Gizmo.ModeToGizmo = {}
             end)
         end
         globalEditor.Gizmo:DeleteItem()

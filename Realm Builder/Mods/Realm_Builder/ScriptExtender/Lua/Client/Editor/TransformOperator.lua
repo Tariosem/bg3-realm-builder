@@ -172,7 +172,7 @@ function TransformOperator:Apply()
     num = tonumber(num) or 0 -- validate final number
 
     self.lastMode = activeMode
-    local selectedAxis = gizmo.SelectedAxis or {}
+    local selectedAxis = gizmo.Drag and gizmo.Drag.Axes or {}
     local axisCnt = RBTableUtils.CountMap(selectedAxis)
     local cameraForward = gizmo.cachedCameraForward or Vec3.new(0,0,1)
 

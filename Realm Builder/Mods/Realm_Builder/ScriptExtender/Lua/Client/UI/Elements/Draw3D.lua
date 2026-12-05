@@ -1,15 +1,16 @@
 local mul = Ext.Math.Mul
 local div = Ext.Math.Div
+local deepCopy = RBUtils.DeepCopy
 
 --- @param p vec3
 --- @param mvp mat4
 --- @param screenWH vec2
---- @return vec2?
+--- @return vec2?, vec4?
 local function project(p, mvp, screenWH)
     local p4 = {p[1], p[2], p[3], 1}
-    local clipPos = Ext.Math.Mul(mvp, p4)
+    local clipPos = Ext.Math.Mul(mvp, p4) --[[@as vec4]]
 
-    if clipPos[4] == 0 then
+    if clipPos[4] <= 0 then
         return nil
     end
 
@@ -18,7 +19,7 @@ local function project(p, mvp, screenWH)
     local screenX = ((ndcPos[1] + 1) / 2) * screenWH[1]
     local screenY = ((1 - ndcPos[2]) / 2) * screenWH[2]
 
-    return {screenX, screenY}
+    return {screenX, screenY}, clipPos
 end
 
 local translate = Ext.Math.BuildTranslation
@@ -28,7 +29,7 @@ local scale = Ext.Math.BuildScale
 --- @param transform Transform
 --- @return mat4
 local function buildModelMatrix(transform)
-    return mul(translate(transform.Translate), mul(rotate(transform.Rotation), scale(transform.Scale))) --[[@as mat4]]
+    return mul(translate(transform.Translate), mul(rotate(transform.RotationQuat), scale(transform.Scale))) --[[@as mat4]]
 end
 
 --- @class Draw3D
@@ -52,7 +53,7 @@ Draw3D.__index = Draw3D
 --- @field Vertices vec3[]
 --- @field Color vec4
 --- @field Transform Transform
---- @field Type "Quad"|"Circle"
+--- @field Type Draw3D.Primitive.Type
 --- @field Visible boolean
 --- @field Filled? boolean
 --- @field Radius? number
@@ -62,12 +63,13 @@ Draw3D.__index = Draw3D
 --- @field OutlineColor? vec4
 --- cached
 --- @field screenVertices vec2[]
+--- @field screenRadius number
 --- @field avgZ number
 
 --- @enum Draw3D.Primitive.Type
 local PrimitiveType = {
     Quad = "Quad",
-    Circle = "Circle",
+    Sphere = "Sphere",
 }
 local draw3DInstances = {}
 
@@ -100,11 +102,13 @@ setHandler(PrimitiveType.Quad, function (drawList, primitive)
         if primitive.OutlineColor then
             drawList:SetColor(primitive.OutlineColor)
         end
-        drawList:Polyline({table.unpack(screenVertices), screenVertices[1]})
+        local pts = {table.unpack(screenVertices)}
+        pts[#pts+1] = screenVertices[1]
+        drawList:Polyline(pts, primitive.Filled)
     end
 end)
 
-setHandler(PrimitiveType.Circle, function (drawList, primitive)
+setHandler(PrimitiveType.Sphere, function (drawList, primitive)
     local screenVertices = primitive.screenVertices
     if #screenVertices < 1 then return end
 
@@ -115,7 +119,7 @@ setHandler(PrimitiveType.Circle, function (drawList, primitive)
         drawList:SetThickness(primitive.Thickness)
     end
 
-    drawList:Circle(screenVertices[1], primitive.Radius, 0, primitive.Filled)
+    drawList:Circle(screenVertices[1], primitive.screenRadius, nil, primitive.Filled)
 end)
 
 function Draw3D.new(label)
@@ -133,7 +137,11 @@ function Draw3D.new(label)
     win.NoMouseInputs = true
     win.NoDecoration = true
 
+    StyleHelpers.SetAllPaddingToZero(win)
+
     o.win = win
+
+    o.primitives = {}
 
     draw3DInstances[label] = o
     return o
@@ -154,6 +162,21 @@ end
 function Draw3D:ClearPrimitives()
     self.primitives = {}
     self.dirty = true
+end
+
+--- approximate screen radius of a world-space sphere, assumes the sphere center is near the view axis
+function Draw3D:ComputeScreenRadius(worldRadius, viewDepth, s, screenWH, drawScale)
+    local worldR = worldRadius * math.max(math.abs(s[1]), math.abs(s[2]), math.abs(s[3]))
+
+    local d = viewDepth
+    if d <= worldR then
+        return 0.5 * screenWH[2] / drawScale
+    end
+
+    local proj = self.lastProj
+    local fy = proj[6] * 0.5 * screenWH[2] / drawScale
+
+    return fy * worldR / math.sqrt(d * d - worldR * worldR)
 end
 
 function Draw3D:UpdatePrimitives()
@@ -180,17 +203,26 @@ function Draw3D:UpdatePrimitives()
         primitive.screenVertices = {}
         local avgZ = 0
         for _, vertex in ipairs(primitive.Vertices) do
-            local screenPos = project(vertex, mvp, screenWH)
-            if not screenPos then break end -- If any vertex is behind the camera, skip this primitive
-            avgZ = avgZ + vertex[3]
-            table.insert(primitive.screenVertices, div(screenPos, drawScale))
+            local screenPos, clipPos = project(vertex, mvp, screenWH)
+            if not screenPos or not clipPos then break end -- If any vertex is behind the camera, skip this primitive
+            avgZ = avgZ + clipPos[3] / clipPos[4]
+            table.insert(primitive.screenVertices, {screenPos[1] / drawScale, screenPos[2] / drawScale})
+
+            if primitive.Type == PrimitiveType.Sphere then
+               primitive.screenRadius = self:ComputeScreenRadius(primitive.Radius, clipPos[4], primitive.Transform.Scale, screenWH, drawScale)
+            end
         end
         primitive.avgZ = avgZ / #primitive.Vertices
+    
+        
     end
 
+    -- cheap z-sorting
     table.sort(self.primitives, function(a, b)
         return a.avgZ < b.avgZ
     end)
+
+    self.dirty = false
 end
 
 function Draw3D:Render()
@@ -226,6 +258,7 @@ function Draw3D:Clear()
     end
 end
 
+
 function Draw3D:HasCameraChanged()
     local camera = RBGetCamera()
 
@@ -234,13 +267,13 @@ function Draw3D:HasCameraChanged()
     local view = camera.Camera.Controller.Camera.ViewMatrix
     local proj = camera.Camera.Controller.Camera.ProjectionMatrix
 
-    local viewDirty = Matrix.__eq(view, self.lastView, 0) == false
-    local projDirty = Matrix.__eq(proj, self.lastProj, 0) == false
+    local viewDirty = Matrix.__eq(view, self.lastView or {}, 0) == false
+    local projDirty = Matrix.__eq(proj, self.lastProj or {}, 0) == false
 
     if viewDirty or projDirty then
         self.lastView = view
         self.lastProj = proj
-        self.viewProj = Matrix.Multiply(view, proj)
+        self.viewProj = mul(proj, view) --[[@as mat4]]
         return true
     end
 
@@ -252,3 +285,15 @@ function Draw3D:MarkDirty()
 end
 
 RB_GLOBALS.Draw3D = Draw3D.new("GlobalDraw3D")
+
+RegisterConsoleCommand("rb_draw3d_inspect", function()
+    _D(RB_GLOBALS.Draw3D.primitives)
+end, " Inspects the Draw3D primitives.")
+
+EventsSubscriber.RegisterOnSessionLoaded(function()
+    local timer = Ext.Events.Tick:Subscribe(function()
+        if RB_GLOBALS.Draw3D then
+            RB_GLOBALS.Draw3D:Render()
+        end
+    end)
+end)
