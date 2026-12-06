@@ -136,7 +136,7 @@ function CameraTool:RenderPanel(parent)
     local cT = ImguiElements.AddCollapsingTable(parent, "Camera Animator", "Position Saver",
         {
             CollapseDirection = "Right",
-            SideBarWidth = 600 * SCALE_FACTOR,
+            SideBarWidth = 200 * SCALE_FACTOR,
         })
 
     local mainArea = cT.MainArea

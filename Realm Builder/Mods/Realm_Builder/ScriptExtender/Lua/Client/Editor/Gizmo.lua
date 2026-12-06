@@ -186,7 +186,7 @@ function TransformGizmo:BuildPrimitives()
         Radius = picker_constants.CENTER_SPHERE.Radius,
         Color = {0.7, 0.7, 0.7, 0.7},
         Transform = self.Transform,
-        Thickness = 6
+        Thickness = 10
     }
 
     self.Primitives["CenterCircle"] = primitives[#primitives]
@@ -197,7 +197,7 @@ function TransformGizmo:BuildPrimitives()
         Radius = picker_constants.BOUNDING_SPHERE.Radius,
         Color = {0.7, 0.7, 0.7, 0.7},
         Transform = self.Transform,
-        Thickness = 5
+        Thickness = 10
     }
 
     self.Primitives["BoundingCircle"] = primitives[#primitives]
@@ -491,13 +491,6 @@ function TransformGizmo:DeleteItem()
 end
 
 function TransformGizmo:CreateItem()
-    if not self.PrimitivesSubmitted then
-        local draw = RB_GLOBALS.Draw3D
-        for primName, prim in pairs(self.Primitives) do
-            draw:AddPrimitive(prim)
-        end
-        self.PrimitivesSubmitted = true
-    end
 
     for _, mode in ipairs({ "Translate", "Rotate", "Scale" }) do
         self:CreateModeItem(mode)
@@ -1314,10 +1307,14 @@ function TransformGizmo:Hide()
         self.Visualizer:HideGizmo(guid)
     end
     self:_hideAllPrimitives()
-    RB_GLOBALS.Draw3D:Clear()
 end
 
 function TransformGizmo:Disable()
+    local draw3d = RB_GLOBALS.Draw3D
+    for _, prim in pairs(self.Primitives) do
+        draw3d:RemovePrimitive(prim)
+    end
+    
     if self.Drag then
         self:EmptyDrag()
         self:EndDrag(false)
@@ -1333,4 +1330,10 @@ function TransformGizmo:Enable()
     self:SetupListeners()
     self.Operator:StartListening()
     self:SyncVisibility()
+
+    self:_hideAllPrimitives()
+    local draw3d = RB_GLOBALS.Draw3D
+    for _, prim in pairs(self.Primitives) do
+        draw3d:AddPrimitive(prim)
+    end
 end

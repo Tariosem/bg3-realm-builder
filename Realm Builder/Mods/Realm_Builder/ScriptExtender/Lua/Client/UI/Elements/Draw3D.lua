@@ -39,6 +39,8 @@ end
 --- @field viewProj mat4
 --- @field primitives Draw3D.Primitive[]
 --- @field AddPrimitive fun(self:Draw3D, primitive:Draw3D.Primitive)
+--- @field RemovePrimitive fun(self:Draw3D, primitive:Draw3D.Primitive)
+--- @field RemovePrimitivesByName fun(self:Draw3D, name:string)
 --- @field ClearPrimitives fun(self:Draw3D)
 --- @field UpdatePrimitives fun(self:Draw3D)
 --- @field Render fun(self:Draw3D)
@@ -163,6 +165,35 @@ function Draw3D:AddPrimitive(primitive)
         primitive.OutlineThickness = primitive.OutlineThickness * SCALE_FACTOR
     end
     self.dirty = true
+end
+
+function Draw3D:RemovePrimitive(primitive)
+    if not self.primitives then return end
+
+    for i, p in ipairs(self.primitives) do
+        if p == primitive then
+            table.remove(self.primitives, i)
+            self.dirty = true
+            return
+        end
+    end
+end
+
+function Draw3D:RemovePrimitivesByName(name)
+    if not self.primitives then return end
+
+    local removed = false
+    for i = #self.primitives, 1, -1 do
+        local p = self.primitives[i]
+        if p.Name and p.Name == name then
+            table.remove(self.primitives, i)
+            removed = true
+        end
+    end
+
+    if removed then
+        self.dirty = true
+    end
 end
 
 function Draw3D:ClearPrimitives()

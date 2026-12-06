@@ -396,6 +396,20 @@ function OrbitalCamera:DisableControls()
     self.subs = {}
 end
 
+function OrbitalCamera:InitFromTransform(t)
+    self.camera:SetTransform(deepCopy(t))
+    local rot = deepCopy(t.RotationQuat)
+
+    -- place the pivot in front of the camera so there's no jump on enter
+    local d = eml.Clamp(self.distance, self.minDistance, self.maxDistance)
+    local pivot = eml.Add(t.Translate, eml.QuatRotate(rot, {0, 0, d}))
+
+    self.rot, self.tRot = rot, deepCopy(rot)
+    self.tilt, self.tTilt = 0, 0
+    self.distance, self.tDistance = d, d
+    self.target, self.tTarget = pivot, deepCopy(pivot)
+end
+
 function OrbitalCamera:OnTransformChanged(transform)
     -- Override this method to handle transform changes
 end
@@ -433,20 +447,6 @@ function OrbitalCameraUI:SetTarget(target)
     self.controller:SetTarget(target)
 end
 
-function OrbitalCamera:InitFromTransform(t)
-    self.camera:SetTransform(deepCopy(t))
-    local rot = deepCopy(t.RotationQuat)
-
-    -- place the pivot in front of the camera so there's no jump on enter
-    local d = eml.Clamp(self.distance, self.minDistance, self.maxDistance)
-    local pivot = eml.Add(t.Translate, eml.QuatRotate(rot, {0, 0, d}))
-
-    self.rot, self.tRot = rot, deepCopy(rot)
-    self.tilt, self.tTilt = 0, 0
-    self.distance, self.tDistance = d, d
-    self.target, self.tTarget = pivot, deepCopy(pivot)
-end
-
 function OrbitalCameraUI:Run()
     local ct = self.controller
     ct:InitFromTransform(RBGetCamera().Transform.Transform)
@@ -463,7 +463,9 @@ function OrbitalCameraUI:Stop()
     if self.controller then
         self.controller:DisableControls()
     end
-    self:DestroyGizmo()
+    if self.DestroyGizmo then
+        self.DestroyGizmo()
+    end
 end
 
 --- @param parent ExtuiTreeParent
@@ -635,7 +637,7 @@ function OrbitalCameraUI:RenderViewGizmo()
 
     local resetWindowPos = function ()
         screenWH = Ext.IMGUI.GetViewportSize()
-        win:SetPos({screenWH[1] - size - 20 + winPosOffset[1], screenWH[2] - size - 20 + winPosOffset[2]})
+        win:SetPos({200 * SCALE_FACTOR + winPosOffset[1], 100 * SCALE_FACTOR + winPosOffset[2]})
     end
 
     resetWindowPos()
@@ -796,13 +798,12 @@ function OrbitalCameraUI:RenderViewGizmo()
 
         if e.Button == 1 then
             lastMouse = {PickingUtils.GetCursorPos()}
-        elseif e.Button == 3 then
+        elseif e.Button == 2 then
             self:DestroyGizmo()
         end
     end)
 
     local hoverTimer = Timer:EveryFrame(function()
-        if not IsInPhotoMode() then self:DestroyGizmo() return end
         if lastMouse then
             local mouseX, mouseY = PickingUtils.GetCursorPos()
             local deltaX, deltaY = mouseX - lastMouse[1], mouseY - lastMouse[2]
@@ -841,7 +842,7 @@ function OrbitalCameraUI:RenderViewGizmo()
             replaceTooltipText(bestBtn.desc)
             tooltip.Visible = true
         elseif inBox and not bestBtn then
-            replaceTooltipText(" Drag to move the gizmo\n Right click to close\n Create again by camera tool window\n (Check keybinds)")
+            replaceTooltipText(" Drag to move the gizmo\n Middle click to close\n Create again by camera tool window\n (Check keybinds)")
             tooltip.Visible = true
         elseif inBox then
             replaceTooltipText()
