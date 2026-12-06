@@ -77,9 +77,6 @@ local modeToPrimitives = {
         BoundingCircle = true
     },
     Transform = {
-        XQuad = true,
-        YQuad = true,
-        ZQuad = true,
         BoundingCircle = true
     }
 }

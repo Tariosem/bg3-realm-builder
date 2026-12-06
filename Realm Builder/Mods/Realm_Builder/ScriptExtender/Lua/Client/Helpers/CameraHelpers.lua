@@ -47,6 +47,7 @@ end
 
 function CameraProxy:SetTransform(transform)
     self.Transform = transform
+    if not IsInPhotoMode() then return end
     local cam = RBGetCamera()
     if not cam or not cam.PhotoModeCameraSavedTransform then return end
 

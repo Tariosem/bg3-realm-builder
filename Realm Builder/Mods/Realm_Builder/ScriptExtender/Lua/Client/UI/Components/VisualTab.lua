@@ -966,6 +966,9 @@ function VisualTab:RenderAttachmentEditors()
 
         local subEyes = {}
         local attachNode = ImguiElements.AddTree(self.attachmentsHeader, displayName .. "##" .. tostring(attIndex), false)
+        if displayName ~= gr2FileName then
+            attachNode:AddHint(gr2FileName)
+        end
         ImguiElements.AddEyeButton(attachNode.FixedCell, true, function (v)
             local liveAttachment = VisualHelpers.GetAttachment(self.guid, attIndex)
             if not liveAttachment then return end
@@ -980,7 +983,6 @@ function VisualTab:RenderAttachmentEditors()
         local meshTypeIcon = attachNode:AddTreeIcon(RB_ICONS.Box, IMAGESIZE.ROW)
         meshTypeIcon.Tint = meshColor
         meshTypeIcon.SameLine = true
-
 
         attachNode.OnRightClick = function()
             if IsInCharacterCreationMirror() then return end
@@ -1008,10 +1010,6 @@ function VisualTab:RenderAttachmentEditors()
             RB_GLOBALS.TransformEditor:Select(proxies)
         end
 
-        local gr2Text = attachNode:AddHint("Mesh: " .. gr2FileName)
-        gr2Text:SetColor("Text", ColorUtils.HexToRGBA("FF6D6D6D"))
-        gr2Text.SameLine = true
-        gr2Text.Font = "Tiny"
         local lodNode = nil
 
         local vResId = attach.Visual.VisualResource and attach.Visual.VisualResource.Guid or "UnknownVres"

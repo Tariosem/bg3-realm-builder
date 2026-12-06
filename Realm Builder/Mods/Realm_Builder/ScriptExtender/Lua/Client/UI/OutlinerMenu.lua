@@ -1,4 +1,5 @@
 --- @class OutlinerMenu
+--- @field parent ExtuiTabBar
 --- @field entityTabs table<string, EntityTab>
 --- @field focus string -- currently focused tab guid
 --- @field hotKeySubs table<string, RBSubscription>

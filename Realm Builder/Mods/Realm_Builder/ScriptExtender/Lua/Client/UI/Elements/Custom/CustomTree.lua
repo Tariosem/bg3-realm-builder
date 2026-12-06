@@ -151,10 +151,10 @@ function ImguiElements.AddTree(parent, label, open)
             return treeIcon
         end,
         AddHint = function(_, hintText)
-            local hint = headerGroup:AddText(hintText)
-            hint:SetColor("Text", ColorUtils.HexToRGBA("FFAAAAAA"))
+            local hint = strechCell:AddText(hintText)
+            hint:SetColor("Text", ColorUtils.HexToRGBA("CEAAAAAA"))
             hint.SameLine = true
-            hint.Font = "Tiny"
+            hint.Font = "Small"
             return hint
         end,
         OnExpand = function() end,

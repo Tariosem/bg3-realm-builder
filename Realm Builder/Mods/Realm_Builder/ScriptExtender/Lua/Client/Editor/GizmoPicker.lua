@@ -70,7 +70,7 @@ local function makeBoundingSphere()
         Name = "BoundingSphere",
         Priority = 4,
         PreferMode = "Scale",
-        Mode = { Scale = true, Rotate = true },
+        Mode = { Scale = true, Rotate = true, Transform = true },
         Axis = { X = true, Y = true, Z = true },
         ---@param picker GizmoPicker
         ---@param localRay Ray
@@ -92,7 +92,7 @@ local function makeTranslateBB(axis)
         Name = "TranslateAxis" .. axis,
         Priority = 2,
         PreferMode = "Translate",
-        Mode = { Translate = true },
+        Mode = { Translate = true, Transform = true },
         Axis = { [axis] = true },
         ---@param picker GizmoPicker
         ---@param localRay Ray
@@ -114,7 +114,7 @@ local function makeScaleBB(axis)
         Name = "ScaleAxis" .. axis,
         Priority = 1,
         PreferMode = "Scale",
-        Mode = { Scale = true },
+        Mode = { Scale = true, Transform = true },
         Axis = { [axis] = true },
         ---@param picker GizmoPicker
         ---@param localRay Ray
@@ -139,7 +139,7 @@ local function makeQuad(axis)
         Name = "PlaneSquare" .. axis,
         Priority = 0,
         PreferMode = "Translate",
-        Mode = { Translate = true, Scale = true, Transform = true },
+        Mode = { Translate = true, Scale = true },
         Axis = hitAxes,
         ---@param picker GizmoPicker
         ---@param localRay Ray
@@ -174,7 +174,7 @@ local function makeRotateRing(axis)
         Name = "RotateRing" .. axis,
         Priority = 2,
         PreferMode = "Rotate",
-        Mode = { Rotate = true },
+        Mode = { Rotate = true, Transform = true },
         Axis = { [axis] = true },
         ---@param picker GizmoPicker
         ---@param localRay Ray
@@ -294,7 +294,7 @@ function GizmoPicker:Hit(ray)
         if part.Priority > bestHit.Priority then
             break
         end
-        if isUniformMode or part.Mode[mode] then
+        if part.Mode[mode] then
             local hit = part.HitTest(self, localRay)
             if hit and hit.Position and hit:IsCloserThan(bestHit.Hit) then
                 local returnMode = mode

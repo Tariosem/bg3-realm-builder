@@ -165,7 +165,7 @@ function EntityTab:RenderTransformMonitors(parent)
     end)
 
     --#region Position
-    local posLine = attrTable:AddNewLine("Position :")
+    local posLine = attrTable:AddNewLine("Position")
     local positionMonitor = posLine:AddInputScalar("")
     positionDrag = posLine:AddDrag("##PositionDrag") --[[@as ExtuiDragScalar]]
     positionMonitor.IDContext = self.guid .. "_PositionMonitor"
@@ -250,7 +250,7 @@ function EntityTab:RenderTransformMonitors(parent)
         end
     end)
 
-    local quatLine = attrTable:AddNewLine("Rotation :")
+    local quatLine = attrTable:AddNewLine("Rotation")
     local rotationMonitor = quatLine:AddInputScalar("")
     rotationDrag = quatLine:AddDrag("##RotationDrag") --[[@as ExtuiDragScalar]]
     rotationMonitor.IDContext = self.guid .. "_RotationMonitor"
@@ -363,7 +363,7 @@ function EntityTab:RenderTransformMonitors(parent)
 
     end)
 
-    local scaleLine = attrTable:AddNewLine("Scale :")
+    local scaleLine = attrTable:AddNewLine("Scale")
     local scaleTextMonitor = scaleLine:AddInputScalar("") --[[@as ExtuiInputScalar]]
     scaleTextMonitor.IDContext = self.guid .. "_ScaleMonitor"
     scaleTextMonitor.Value = self.LastScale or {1,1,1,0}
@@ -419,7 +419,7 @@ function EntityTab:RenderMonitorTab()
     local attrTable = ImguiElements.AddReadOnlyAttrTable(monitorTab, attrs)
     self.attrTable = attrTable
 
-    local levelLine = attrTable:AddNewLine("Level :")
+    local levelLine = attrTable:AddNewLine("Level")
     local levelTextMonitor = levelLine:AddInputText("") --[[@as ExtuiInputText]]
     levelTextMonitor.ReadOnly = true
     levelTextMonitor.AutoSelectAll = true

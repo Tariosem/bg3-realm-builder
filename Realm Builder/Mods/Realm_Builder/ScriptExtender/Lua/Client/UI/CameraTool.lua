@@ -230,6 +230,12 @@ function CameraTool:RenderOrbitalCameraControls(parent)
     
     title.OnClick = function()
         local editor = RB_GLOBALS.TransformEditor
+        if orbCamUI:IsRunning() and not IsInPhotoMode() then
+            orbCamUI:Stop()
+            return
+        else
+            orbCamUI:Run()
+        end
         if editor and editor.Target and #editor.Target > 0 then
             local add = Ext.Math.Add
             local div = Ext.Math.Div
@@ -238,9 +244,9 @@ function CameraTool:RenderOrbitalCameraControls(parent)
             local targetCnt = #targets
             for i, v in pairs(targets) do
                 local pos = v:GetWorldTranslate()
-                avgPos = add(avgPos, pos)
+                avgPos = add(avgPos, pos) --[[@as number[] ]]
             end
-            avgPos = div(avgPos, targetCnt)
+            avgPos = div(avgPos, targetCnt) --[[@as number[] ]]
             orbCamUI:SetTarget(avgPos)
 
             if targetCnt == 1 and targets[1].Guid then
@@ -257,11 +263,7 @@ function CameraTool:RenderOrbitalCameraControls(parent)
             orbCamUI.controller.IgnoreEntity = uuid
         end
 
-        if orbCamUI:IsRunning() then
-            orbCamUI:Stop()
-        else
-            orbCamUI:Run()
-        end
+        
         local IsRunning = orbCamUI:IsRunning()
         cH.Visible = IsRunning
         title.Label = IsRunning and runningText or notRunningText

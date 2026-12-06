@@ -620,16 +620,14 @@ function TreeList:SetupDragDropFns()
             local fixedCell = row:AddCell()
             
             -- don't know why but this crashes
-            --[[if false then
-                if self.tree:IsLeaf(ikey) then
-                    self:RenderLeaf(ikey, cell, fixedCell) 
-                else
-                    cell:AddImage(RB_ICONS.Collection, IMAGESIZE.ROW)
-                    local ele = self:RenderTree(ikey, cell, fixedCell)
-                    ele.SameLine = true
-                end
-            end
-            ]]--
+            --[[if self.tree:IsLeaf(ikey) then
+                self:RenderLeaf(ikey, cell, fixedCell) 
+            else
+                cell:AddImage(RB_ICONS.Collection, IMAGESIZE.ROW)
+                local ele = self:RenderTree(ikey, cell, fixedCell)
+                ele.SameLine = true
+            end]]--
+            
 
             cell:AddSelectable(ikey)
             
@@ -702,8 +700,9 @@ function TreeList:SetUpLeaf(selectable, key)
     end
 
     selectable.UserData.UserOnClick = selectable.OnClick or emptyFunc
-    selectable.OnClick = self.SelectableOnClick
-    selectable.OnDoubleClick = self.SelectableOnDoubleClick
+    --selectable.OnClick = self.SelectableOnClick
+    --selectable.OnDoubleClick = self.SelectableOnDoubleClick
+    selectable.OnClick = self.FallBackSelectableOnClick
 
     self:SetupDragAndDrop(selectable, key)
 end
@@ -726,6 +725,8 @@ function TreeList:SetupSelectableFns()
             self:SetupRenameInput(e.UserData.Key, e.Label)
         end
     end
+
+    self.FallBackSelectableOnClick = RBUtils.DoubleClick(self.SelectableOnClick, self.SelectableOnDoubleClick)
 
     self.TreeUpdateLabel = function(sel)
         local key = sel.UserData and sel.UserData.Key

@@ -1,5 +1,26 @@
 local eml = Ext.Math
 
+local tau = math.pi * 2
+local eps = EPSILON
+
+local lerp = eml.Lerp
+
+--- @param a vec3
+--- @param b vec3
+--- @param t number
+--- @return vec3
+local lerpVec3 = function(a, b, t)
+    return {
+        eml.Lerp(a[1], b[1], t),
+        eml.Lerp(a[2], b[2], t),
+        eml.Lerp(a[3], b[3], t)
+    }
+end
+
+local damp = function(sharpness, dt)
+    return 1 - math.exp(-sharpness * dt)
+end
+
 local function calcNDC(x, y)
     local screenWH = Ext.IMGUI.GetViewportSize()
     return (2.0 * x) / screenWH[1] - 1.0,
@@ -20,6 +41,16 @@ local deepCopy = RBUtils.DeepCopy
 --- @class OrbitalCamera
 --- @field camera CameraProxy
 --- @field target Vec3
+--- @field tTarget Vec3
+--- @field theta number
+--- @field tTheta number
+--- @field phi number
+--- @field tPhi number
+--- @field tilt number
+--- @field tTilt number
+--- @field sharpness number
+--- @field smoothTimer integer
+--- @field lastTime integer
 --- @field distance number
 --- @field rotateSpeedX number
 --- @field rotateSpeedY number
@@ -32,18 +63,22 @@ local deepCopy = RBUtils.DeepCopy
 --- @field collideRaidus number -- radius used for collision detection, default 1
 --- @field IgnoreEntity string -- Guid of entity to ignore for collision
 --- @field subs RBSubscription[]
+--- @field OnReset fun(self:OrbitalCamera)
+--- @field OnTransformChanged fun(self:OrbitalCamera, transform:Transform)
 local OrbitalCamera = {}
 
 function OrbitalCamera.new(cam)
     local o = setmetatable({}, {__index = OrbitalCamera})
 
     o.camera = cam or CameraProxy.new()
-    o.target = {0,0,0}
-    o.distance = 10
+    
+    o.target, o.distance = {0,0,0}, 10
+    o.theta, o.phi, o.tilt = 0, 0, 0
 
-    o.theta = 0
-    o.phi = 0
-    o.tilt = 0
+    o.tTarget, o.tDistance = deepCopy(o.target), o.distance
+    o.tTheta, o.tPhi, o.tTilt = o.theta, o.phi, o.tilt
+
+    o.sharpness = 14
 
     o.rotateSpeedX = 2
     o.rotateSpeedY = 1.5
@@ -125,6 +160,8 @@ function OrbitalCamera:SetCameraTransform(transform)
     end
 
     self.camera:SetTransform(transform)
+
+    self:OnTransformChanged(transform)
 end
 
 local function calculateCameraQuat(theta, phi, tilt)
@@ -153,71 +190,89 @@ local function calculateCameraTransform(target, distance, theta, phi, tilt)
 
 end
 
-function OrbitalCamera:Rotate(deltaX, deltaY)
-    self.theta = (self.theta or 0) + deltaX * self.rotateSpeedX
-    self.phi = (self.phi or 0) + -deltaY * self.rotateSpeedY
+function OrbitalCamera:Kick()
+    if self.smoothTimer then return end
+    self.lastTime = Ext.Utils.MonotonicTime()
 
-    local newTransform = calculateCameraTransform(self.target, self.distance, self.theta, self.phi, self.tilt)
-    self:SetCameraTransform(newTransform)
+    self.smoothTimer = Timer:EveryFrame(function()
+        local now = Ext.Utils.MonotonicTime()
+        local dt = math.min((now - self.lastTime) / 1000, 0.1)
+        self.lastTime = now
+
+        if self:Step(dt) then
+            Timer:Cancel(self.smoothTimer)
+            self.smoothTimer = nil
+        end
+    end)
+
+end
+
+function OrbitalCamera:Step(dt)
+    local a = damp(self.sharpness, dt)
+
+    self.theta    = lerp(self.theta,    self.tTheta,    a)
+    self.phi      = lerp(self.phi,      self.tPhi,      a)
+    self.tilt     = lerp(self.tilt,     self.tTilt,     a)
+    self.distance = lerp(self.distance, self.tDistance, a)
+    self.target   = lerpVec3(self.target, self.tTarget, a)
+
+    local settled =
+        math.abs(self.tTheta - self.theta) < EPSILON and
+        math.abs(self.tPhi - self.phi) < EPSILON and
+        math.abs(self.tTilt - self.tilt) < EPSILON and
+        math.abs(self.tDistance - self.distance) < EPSILON and
+        eml.Length(eml.Sub(self.tTarget, self.target)) < EPSILON
+
+    if settled then
+        self.theta, self.phi, self.tilt = self.tTheta, self.tPhi, self.tTilt
+        self.distance = self.tDistance
+        self.target = deepCopy(self.tTarget)
+    end
+
+    self:SetCameraTransform(calculateCameraTransform(self.target, self.distance, self.theta, self.phi, self.tilt))
+    return settled
+
+end
+
+function OrbitalCamera:Rotate(deltaX, deltaY)
+    self.tTheta = self.tTheta + deltaX * self.rotateSpeedX
+    self.tPhi   = self.tPhi   - deltaY * self.rotateSpeedY
+    self:Kick()
+end
+
+function OrbitalCamera:SetRotation(theta, phi, tilt)
+    self.tTheta = theta
+    self.tPhi = phi
+    self.tTilt = tilt or self.tTilt
+    self:Kick()
 end
 
 function OrbitalCamera:Move(deltaX, deltaY)
-    local currentTransform = self.camera:GetTransform()
-    local cameraQuat = currentTransform.RotationQuat
-
-    local right = eml.QuatRotate(cameraQuat, {1, 0, 0})
-    local up = eml.QuatRotate(cameraQuat, {0, 1, 0})
-
-    for i=1,3 do
+    local rot = calculateCameraQuat(self.tTheta, self.tPhi, self.tTilt)
+    local right = eml.QuatRotate(rot, {1, 0, 0})
+    local up    = eml.QuatRotate(rot, {0, 1, 0})
+    for i = 1, 3 do
         right[i] = right[i] * deltaX * self.moveSpeed
-        up[i] = up[i] * deltaY * self.moveSpeed
+        up[i]    = up[i]    * deltaY * self.moveSpeed
     end
-
-    local moveVec = eml.Add(right, up)
-    self.target = eml.Add(self.target, moveVec)
-
-    local newPos = eml.Add(currentTransform.Translate, moveVec)
-
-    local newDistance = eml.Length(eml.Sub(newPos, self.target))
-    self.distance = newDistance
-
-    local newTransform = {
-        Translate = newPos,
-        RotationQuat = currentTransform.RotationQuat,
-        Scale = currentTransform.Scale
-    }
-
-    self:SetCameraTransform(newTransform)
+    self.tTarget = eml.Add(self.tTarget, eml.Add(right, up))
+    self:Kick()
 end
 
 function OrbitalCamera:Zoom(deltaZoom)
-    local ratio = deltaZoom >= 0 and 1 * self.zoomSpeed or 1 / self.zoomSpeed
-    self.distance = eml.Clamp(self.distance * ratio, self.minDistance, self.maxDistance)
-
-    local currentTransform = self.camera:GetTransform()
-    local dir = eml.QuatRotate(currentTransform.RotationQuat, {0, 0, -self.distance})
-    local newPos = eml.Add(self.target, dir)
-
-    local newTransform = {
-        Translate = newPos,
-        RotationQuat = currentTransform.RotationQuat,
-        Scale = currentTransform.Scale
-    }
-
-    self:SetCameraTransform(newTransform)
+    local ratio = deltaZoom >= 0 and self.zoomSpeed or 1 / self.zoomSpeed
+    self.tDistance = eml.Clamp(self.tDistance * ratio, self.minDistance, self.maxDistance)
+    self:Kick()
 end
 
 function OrbitalCamera:SetTilt(deg)
-    deg = -eml.Clamp(deg, -180, 180)
-
-    self.tilt = deg
-
-    local newTransform = calculateCameraTransform(self.target, self.distance, self.theta or 0, self.phi or 0, self.tilt)
-    self:SetCameraTransform(newTransform)
+    self.tTilt = -eml.Clamp(deg, -180, 180)
+    self:Kick()
 end
 
 function OrbitalCamera:SetTarget(target)
-    self.target = target
+    self.tTarget = deepCopy(target)
+    self:Kick()
 end
 
 function OrbitalCamera:SetCamera(camera)
@@ -305,20 +360,10 @@ function OrbitalCamera:Subscribe()
 end
 
 function OrbitalCamera:Reset()
-    local currentTransform = self.camera:GetTransform()
-    local newPos = Ext.Math.Add(self.target, Vec3.new(0, 0, -self.distance))
-    self.theta = 0
-    self.phi = 0
-    self.tilt = 0
-    local newTransform = {
-        Translate = newPos,
-        RotationQuat = Quat.Identity(),
-        Scale = currentTransform.Scale
-    }
-    self.camera:SetTransform(newTransform)
-    if self.OnReset then
-        self.OnReset()
-    end
+    self.tTheta = tau * math.floor(self.theta / tau + 0.5)
+    self.tPhi, self.tTilt = 0, 0
+    self:Kick()
+    if self.OnReset then self:OnReset() end
 end
 
 function OrbitalCamera:IsActive()
@@ -343,6 +388,10 @@ function OrbitalCamera:DisableControls()
         sub:Unsubscribe()
     end
     self.subs = {}
+end
+
+function OrbitalCamera:OnTransformChanged(transform)
+    -- Override this method to handle transform changes
 end
 
 --- @class OrbitalCameraState
@@ -383,6 +432,8 @@ function OrbitalCameraUI:Run()
     ct:SetTarget(deepCopy(_C().Transform.Transform.Translate))
     ct.camera:SetTransform(deepCopy(RBGetCamera().Transform.Transform))
     ct:EnableControls()
+
+    self:RenderViewGizmo()
 end
 
 function OrbitalCameraUI:IsRunning()
@@ -393,6 +444,7 @@ function OrbitalCameraUI:Stop()
     if self.controller then
         self.controller:DisableControls()
     end
+    self:DestroyGizmo()
 end
 
 --- @param parent ExtuiTreeParent
@@ -426,7 +478,7 @@ function OrbitalCameraUI:RenderConfigTable(parent)
         {name = "Min Distance", var = "minDistance", type = "number", minValue = 0.1, maxValue = 50, step = 0.1},
         {name = "Max Distance", var = "maxDistance", type = "number", minValue = 1, maxValue = 200, step = 1},
         {name = "Collision Culling Radius", var = "collideCullingRadius", type = "number", minValue = 0.1, maxValue = 5, step = 0.1},
-        {name = "Collision Pullback Radius", var = "collideRaidus", type = "number", minValue = 0.1, maxValue = 5, step = 0.1},
+        {name = "Collision Pullback Radius", var = "collideRadius", type = "number", minValue = 0.1, maxValue = 5, step = 0.1},
     }
 
     for _, field in pairs(fields) do
@@ -439,6 +491,326 @@ function OrbitalCameraUI:RenderConfigTable(parent)
     end
 
     return aT
+end
+
+local function shiftColor(col, dl, ds, da)
+    return ColorUtils.AdjustColor(col, dl, ds, da)
+end
+
+--- @class ViewGizmoSphereButton
+--- @field pos vec2
+--- @field v vec3
+--- @field radius number
+--- @field l string
+--- @field onClick fun()
+--- @field onHoverEnter fun()
+--- @field onHoverLeave fun()
+
+local pi = math.pi
+local sqrt2 = math.sqrt(2)
+
+local hardcode_axis_euler = {
+    ["X"]  = { theta = -pi / 2, phi = 0 },
+    ["-X"] = { theta =  pi / 2, phi = 0 },
+    ["Y"]  = { theta = nil,     phi =  pi / 2 },
+    ["-Y"] = { theta = nil,     phi = -pi / 2 },
+    ["Z"]  = { theta =  pi,     phi = 0 },
+    ["-Z"] = { theta =  0,      phi = 0 },
+}
+
+-- Glyphs in a [-1,1] box, y up. Each entry is a polyline (list of points).
+local glyphs = {
+    X = {
+        {{-1,  1}, { 1, -1}},
+        {{-1, -1}, { 1,  1}},
+    },
+    Y = {
+        {{-1,  1}, { 0,  0}, { 1,  1}},
+        {{ 0,  0}, { 0, -1}},
+    },
+    Z = {
+        {{-1,  1}, { 1,  1}, {-1, -1}, { 1, -1}},
+    },
+}
+local minusGlyph = {{{-1, 0}, {1, 0}}}
+
+--- Draws an axis letter (optionally with a leading minus) inside a circle.
+--- @param draw ExtuiDrawList
+--- @param center number[]
+--- @param radius number
+--- @param label "X"|"Y"|"Z"|"-X"|"-Y"|"-Z"
+--- @param color number[]
+--- @param toScreen fun(v:number[]):number[]
+--- @param thickness number?
+local function drawXYZInCircle(draw, center, radius, label, color, toScreen, thickness)
+    local isNeg = label:sub(1, 1) == "-"
+    local letter = glyphs[isNeg and label:sub(2) or label]
+    if not letter then return end
+
+    local unit = radius * 0.5
+
+    local function drawGlyph(strokes, sx, sy, ox, oy)
+        for _, poly in ipairs(strokes) do
+            local pts = {}
+            for i, p in ipairs(poly) do
+                pts[i] = toScreen({
+                    center[1] + (p[1] * sx + ox) * unit,
+                    center[2] - (p[2] * sy + oy) * unit,
+                })
+            end
+            draw:Polyline(pts, false)
+        end
+    end
+
+    draw:SetColor(color)
+    draw:SetThickness(thickness or radius * 0.12 / (toScreen({1, 0})[1]))
+
+    if isNeg then
+        -- Minus on the left, letter squeezed to the right so both stay inside the circle.
+        drawGlyph(minusGlyph, 0.4, 1, -0.78, 0)
+        drawGlyph(letter, 0.65, 1, 0.3, 0)
+    else
+        drawGlyph(letter, 0.65, 1, 0, 0)
+    end
+end
+
+local emptyFn = function () end
+function OrbitalCameraUI:RenderViewGizmo()
+    if self.DestroyGizmo then
+        self.DestroyGizmo()
+    end
+
+    local win = Ext.IMGUI.NewWindow("Camera Gizmo")
+    win.NoDecoration = true
+    win.NoMouseInputs = true
+    win:SetColor("WindowBg", {0.3, 0.3, 0.3, 1})
+    
+    StyleHelpers.SetAllPaddingToZero(win)
+    local screenWH = Ext.IMGUI.GetViewportSize()
+    local size = 200 * SCALE_FACTOR
+    win:SetStyle("WindowRounding", size / 2, size / 2)
+
+    local winPosOffset = {0, 0}
+
+    win:SetSize({size, size})    
+
+    local resetWindowPos = function ()
+        screenWH = Ext.IMGUI.GetViewportSize()
+        win:SetPos({screenWH[1] - size - 20 + winPosOffset[1], screenWH[2] - size - 20 + winPosOffset[2]})
+    end
+
+    resetWindowPos()
+
+    local axes = {
+        {name = "X", color = {1, 0.3, 0.3, 0.8}, dir = {1, 0, 0}},
+        {name = "Y", color = {0.3, 1, 0.3, 0.8}, dir = {0, 1, 0}},
+        {name = "Z", color = {0.3, 0.3, 1, 0.8}, dir = {0, 0, 1}},
+    }
+    local sphereRadiusRate = 0.2
+    local sphereBtns = {}
+    local hoverState = {}
+
+    local defaultTextColor = {0.1, 0.1, 0.1, 1}
+    local negTextColor = {0, 0, 0, 0}
+    local highlightTextColor = {1, 1, 1, 1}
+
+    --- @param camTransform Transform
+    local function render(camTransform)
+        local drawScale = screenWH[2] / 1610
+        local function scale(v)
+            return {v[1] / drawScale, v[2] / drawScale}
+        end
+
+        if win.Children and #win.Children > 0 then
+            win.Children[1]:Destroy()
+        end
+        sphereBtns = {}
+
+        local customDraw = win:AddCustomDraw({size, size})
+        local draw = customDraw:CreateDrawList()
+
+        local radius = size / 2
+        local aRadius = radius * (1 - sphereRadiusRate * 2) -- line radius for axis lines
+        local sphereRadius = sphereRadiusRate * radius -- radius for the clickable spheres
+        local xyzThickness = radius * 0.12 / (scale({1, 0})[1])
+
+        local center = {size/2, size/2}
+
+        local rot = eml.QuatInverse(camTransform.RotationQuat)
+
+        --- @type {v: number[], c: number[], l: "X"|"Y"|"Z"|"-X"|"-Y"|"-Z"}[]
+        local items = {}
+        for _, axis in pairs(axes) do
+           table.insert(items, {
+                v = eml.QuatRotate(rot, axis.dir),
+                c = axis.color,
+                l = axis.name,
+            })
+            table.insert(items, {
+                --- @diagnostic disable-next-line
+                v = eml.QuatRotate(rot, eml.Mul(axis.dir, -1)),
+                c = shiftColor(axis.color, -0.1, -0.1, 0),
+                l = "-" .. axis.name,
+            })
+        end
+
+        table.sort(items, function(a, b)
+            return a.v[3] > b.v[3]
+        end)
+
+        
+        for _, item in pairs(items) do
+            local v = item.v
+            local c = item.c
+            local l = item.l
+
+            local function forward(a, b)
+                return {a[1] + b * v[1], a[2] - b * v[2]}
+            end
+
+            local axisEnd = forward({center[1], center[2]}, aRadius)
+
+            local isNeg = l:sub(1, 1) == "-"
+            local sphereCenter = forward(axisEnd, sphereRadius)
+            local textColor = hoverState[l] and highlightTextColor or (isNeg and negTextColor or defaultTextColor)
+
+            if isNeg then
+            
+            else
+                draw:SetColor(c)
+                draw:SetThickness(size / 50)
+                draw:Line(scale(center), scale(axisEnd))
+            end
+
+            if l then
+                draw:SetColor((isNeg and shiftColor(c, -0.1, -0.1, -0.5) or c))
+                draw:Circle(scale(sphereCenter), sphereRadius / drawScale, nil, true)
+                if isNeg then
+                    draw:SetColor(c)
+                    draw:SetThickness(xyzThickness)
+                    draw:Circle(scale(sphereCenter), sphereRadius / drawScale, nil, false)
+                end
+                if hoverState[l] or not isNeg then
+                    drawXYZInCircle(draw, sphereCenter, sphereRadius, l, textColor, scale, xyzThickness)
+                end
+
+                sphereBtns[l] = {
+                    pos = sphereCenter,
+                    v = v,
+                    radius = sphereRadius,
+                    l = l,
+                    onClick = function ()
+                        self.controller:SetRotation(hardcode_axis_euler[l].theta or self.controller.tTheta, hardcode_axis_euler[l].phi or self.controller.tPhi)
+                    end,
+                }
+            end
+        end
+    end
+
+
+    --- @return ViewGizmoSphereButton? bestBtn
+    --- @return boolean inBox
+    local function hitTest()
+        local lp = win.LastPosition
+        if not lp then return nil, false end
+
+        local mouseX, mouseY = PickingUtils.GetCursorPos()
+        local relX, relY = mouseX - lp[1], mouseY - lp[2]
+        local center = {size/2, size/2}
+        local relR = {relX - center[1], relY - center[2]}
+
+        if relR[1] * relR[1] + relR[2] * relR[2] > (size / 2) * (size / 2) then
+            return nil, false
+        end
+
+        local bestZ = math.huge
+        local bestBtn = nil
+        for _, btn in pairs(sphereBtns) do
+            local dx, dy = relX - btn.pos[1], relY - btn.pos[2]
+            if dx * dx + dy * dy <= btn.radius * btn.radius and btn.v[3] < bestZ then
+                bestZ = btn.v[3]
+                bestBtn = btn
+            end
+        end
+
+        return bestBtn, true
+    end
+
+    local lastMouse = nil
+    local mouseSub = InputEvents.SubscribeMouseInput({}, function (e)
+        if e.Button ~= 1 then return end
+        if not e.Pressed then
+            if lastMouse then
+                lastMouse = nil
+            end
+            return
+        end
+
+        local bestBtn, inBox = hitTest()
+
+        if bestBtn and bestBtn.onClick then
+            bestBtn.onClick()
+        elseif inBox then
+            lastMouse = {PickingUtils.GetCursorPos()}
+        end
+    end)
+
+    local hoverTimer = Timer:EveryFrame(function()
+        if lastMouse then
+            local mouseX, mouseY = PickingUtils.GetCursorPos()
+            local deltaX, deltaY = mouseX - lastMouse[1], mouseY - lastMouse[2]
+            lastMouse = {mouseX, mouseY}
+
+            winPosOffset = {winPosOffset[1] + deltaX, winPosOffset[2] + deltaY}
+            resetWindowPos()
+        end
+
+        local bestBtn, inBox = hitTest()
+
+        if inBox then
+            win:SetBgAlpha(0.8)
+        else
+            win:SetBgAlpha(0.3)
+        end
+
+        local hoverChanged = false
+        for l, hovered in pairs(hoverState) do
+            if hovered and (not bestBtn or bestBtn.l ~= l) then
+                local btn = sphereBtns[l]
+                if btn and btn.onHoverLeave then
+                    btn.onHoverLeave()
+                end
+                hoverState[l] = false
+                hoverChanged = true
+            end
+        end
+
+        if bestBtn and not hoverState[bestBtn.l] then
+            if bestBtn.onHoverEnter then
+                bestBtn.onHoverEnter()
+            end
+            hoverState[bestBtn.l] = true
+            hoverChanged = true
+        end
+
+        if hoverChanged then
+            render(self.controller.camera:GetTransform())
+        end
+    end)
+
+    self.controller.OnTransformChanged = function (self, transform)
+        render(transform)
+    end
+
+    self.DestroyGizmo = function ()
+        win:Destroy()
+        self.controller.OnTransformChanged = emptyFn
+        mouseSub:Unsubscribe()
+        Timer:Cancel(hoverTimer)
+        self.DestroyGizmo = emptyFn
+    end
+
+    render(self.controller.camera:GetTransform())
 end
 
 function OrbitalCameraUI:Serialize()
@@ -455,11 +827,12 @@ end
 
 function OrbitalCameraUI:Unserialize(data)
     local ct = self.controller
-    ct.target = deepCopy(data.target)
-    ct.distance = data.distance
-    ct.theta = data.theta
-    ct.phi = data.phi
-    ct.tilt = data.tilt
+    ct.tTarget = deepCopy(data.target)
+    ct.tDistance = data.distance
+    ct.tTheta = data.theta
+    ct.tPhi = data.phi
+    ct.tTilt = data.tilt
+    ct:Kick()
 end
 
 return OrbitalCameraUI
