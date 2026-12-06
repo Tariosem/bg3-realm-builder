@@ -700,9 +700,9 @@ function TreeList:SetUpLeaf(selectable, key)
     end
 
     selectable.UserData.UserOnClick = selectable.OnClick or emptyFunc
-    --selectable.OnClick = self.SelectableOnClick
-    --selectable.OnDoubleClick = self.SelectableOnDoubleClick
-    selectable.OnClick = self.FallBackSelectableOnClick
+    selectable.OnClick = self.SelectableOnClick
+    selectable.OnDoubleClick = self.SelectableOnDoubleClick
+    --selectable.OnClick = self.FallBackSelectableOnClick
 
     self:SetupDragAndDrop(selectable, key)
 end

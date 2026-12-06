@@ -937,7 +937,7 @@ function TransformGizmo:VisualizeRotatePointer(angle)
     local activeVertices = { circleCenter, table.unpack(activeArc) }
     local trailVertices = { circleCenter, table.unpack(trailArc) }
 
-    local scale = screenWH[2] / 1610
+    local scale  = screenWH[2] / 1610
     circleCenter = div(circleCenter, scale)
     circleStart  = div(circleStart, scale)
     circleEnd    = div(circleEnd, scale)

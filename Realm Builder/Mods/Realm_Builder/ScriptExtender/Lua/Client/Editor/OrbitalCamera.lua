@@ -595,15 +595,38 @@ function OrbitalCameraUI:RenderViewGizmo()
     if self.DestroyGizmo then
         self.DestroyGizmo()
     end
+    local size = 200 * SCALE_FACTOR
 
     local win = Ext.IMGUI.NewWindow("Camera Gizmo")
     win.NoDecoration = true
     win.NoMouseInputs = true
     win:SetColor("WindowBg", {0.3, 0.3, 0.3, 1})
+
+    local tooltip = Ext.IMGUI.NewWindow("Camera Gizmo Tooltip")
+    tooltip.AlwaysAutoResize = true
+    tooltip.NoDecoration = true
+    tooltip.NoMouseInputs = true
+    tooltip:SetColor("WindowBg", {0.1, 0.1, 0.1, 0.8})
+    tooltip.Visible = false
+
+    local function replaceTooltipText(text, mousePos)
+        if text and text ~= "" then
+            if tooltip.Children and #tooltip.Children > 0 then
+                tooltip.Children[1]:Destroy()
+            end
+            local label = tooltip:AddText(text)
+            label:SetColor("Text", {1, 1, 1, 1})
+        end
+        mousePos = mousePos or {PickingUtils.GetCursorPos()}
+        tooltip:SetPos({
+            win.LastPosition[1] + size / 2 - tooltip.LastSize[1] / 2,
+            win.LastPosition[2] + size
+        })
+    end
     
     StyleHelpers.SetAllPaddingToZero(win)
     local screenWH = Ext.IMGUI.GetViewportSize()
-    local size = 200 * SCALE_FACTOR
+    
     win:SetStyle("WindowRounding", size / 2, size / 2)
 
     local winPosOffset = {0, 0}
@@ -623,6 +646,7 @@ function OrbitalCameraUI:RenderViewGizmo()
         {name = "Z", color = {0.3, 0.3, 1, 0.8}, dir = {0, 0, 1}},
     }
     local sphereRadiusRate = 0.2
+    --- @type ViewGizmoSphereButton[]
     local sphereBtns = {}
     local hoverState = {}
 
@@ -718,11 +742,11 @@ function OrbitalCameraUI:RenderViewGizmo()
                     onClick = function ()
                         self.controller:SetRotation(hardcode_axis_quat[l])
                     end,
+                    desc = "Rotate camera to face " .. l .. " axis",
                 }
             end
         end
     end
-
 
     --- @return ViewGizmoSphereButton? bestBtn
     --- @return boolean inBox
@@ -754,7 +778,6 @@ function OrbitalCameraUI:RenderViewGizmo()
 
     local lastMouse = nil
     local mouseSub = InputEvents.SubscribeMouseInput({}, function (e)
-        if e.Button ~= 1 then return end
         if not e.Pressed then
             if lastMouse then
                 lastMouse = nil
@@ -766,8 +789,15 @@ function OrbitalCameraUI:RenderViewGizmo()
 
         if bestBtn and bestBtn.onClick then
             bestBtn.onClick()
-        elseif inBox then
+            return
+        end
+        
+        if not inBox then return end
+
+        if e.Button == 1 then
             lastMouse = {PickingUtils.GetCursorPos()}
+        elseif e.Button == 3 then
+            self:DestroyGizmo()
         end
     end)
 
@@ -808,6 +838,16 @@ function OrbitalCameraUI:RenderViewGizmo()
             end
             hoverState[bestBtn.l] = true
             hoverChanged = true
+            replaceTooltipText(bestBtn.desc)
+            tooltip.Visible = true
+        elseif inBox and not bestBtn then
+            replaceTooltipText(" Drag to move the gizmo\n Right click to close\n Create again by camera tool window\n (Check keybinds)")
+            tooltip.Visible = true
+        elseif inBox then
+            replaceTooltipText()
+            tooltip.Visible = true
+        elseif not inBox then
+            tooltip.Visible = false
         end
 
         if hoverChanged then
@@ -821,6 +861,7 @@ function OrbitalCameraUI:RenderViewGizmo()
 
     self.DestroyGizmo = function ()
         win:Destroy()
+        tooltip:Destroy()
         self.controller.OnTransformChanged = emptyFn
         mouseSub:Unsubscribe()
         Timer:Cancel(hoverTimer)

@@ -6,6 +6,7 @@
 --- @class HistoryManager
 --- @field History table<number, HistoryCommand>
 --- @field MaxHistory number
+--- @field PushCommand fun(self, command:HistoryCommand)
 HistoryManager = {
     UndoStack = {},
     RedoStack = {},
@@ -29,7 +30,7 @@ function HistoryManager:Undo()
         local ok, err = pcall(command.Undo(), command)
         if not ok then
             Error("Undo failed: " .. command.Description)
-            Error(err)
+            Error(debug.traceback(err))
         elseif command.Description then
             Debug("Undo: " .. command.Description)
         end
@@ -43,7 +44,7 @@ function HistoryManager:Redo()
         local ok, err = pcall(command.Redo(), command)
         if not ok then
             Error("Redo failed: " .. command.Description)
-            Error(err)
+            Error(debug.traceback(err))
         elseif command.Description then
             Debug("Redo: " .. command.Description)
         end

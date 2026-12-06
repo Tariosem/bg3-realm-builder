@@ -157,6 +157,16 @@ local function createFloatingTitle(self)
     return titleWindow
 end
 
+local eml = Ext.Math
+
+local mul = function(a, b)
+    return {a[1] * b, a[2] * b}
+end
+
+local add = function(a, b)
+    return {a[1] + b[1], a[2] + b[2]}
+end
+
 --- @param self PieMenu
 local function drawRing(self)
     local scale = self.scale or 1
@@ -175,22 +185,28 @@ local function drawRing(self)
 
     StyleHelpers.SetAllPaddingToZero(window)
 
-    local draw = window:AddCustomDraw({majorD, majorD})
+    local padding = mul({4, 4}, SCALE_FACTOR)
+    local outter = add(mul(padding, 2), {majorD, majorD})
+
+    local draw = window:AddCustomDraw(outter)
     local drawList = draw:CreateDrawList()
     
     local drawScale = function(v)
         return {v[1] / scale, v[2] / scale}
     end
 
-    window:SetPos(sub(startPos, center))
-    window:SetSize({majorD, majorD})
+    local realCenter = add(center, padding)
+    local scaledRealCenter = drawScale(realCenter)
+
+    window:SetPos(sub(startPos, realCenter))
+    window:SetSize(outter)
     drawList:SetColor(WindowManager.GetGuiColor("Border") or ColorUtils.HexToRGBA("FF262626"))
-    drawList:Circle(drawScale(center), majorR / scale)
-    drawList:Circle(drawScale(center), minorR / scale)
+    drawList:Circle(scaledRealCenter, majorR / scale)
+    drawList:Circle(scaledRealCenter, minorR / scale)
 
     drawList:SetColor(WindowManager.GetGuiColor("WindowBg") or ColorUtils.HexToRGBA("FF323232"))
     drawList:SetThickness((majorR - minorR) / scale)
-    drawList:Circle(drawScale(center), (majorR) / scale)
+    drawList:Circle(scaledRealCenter, (majorR) / scale)
 
     return window
 end
@@ -204,6 +220,9 @@ local function drawRingSegment(self)
     local majorD = self.majorRadius * 2
     local pointerAngle = self.lastAngle
 
+    local padding = mul({4, 4}, SCALE_FACTOR)
+    local outter = add(mul(padding, 2), {majorD, majorD})
+
     if self.segmentDraw then
         self.segmentDraw:Destroy()
         self.segmentDraw = nil
@@ -213,9 +232,9 @@ local function drawRingSegment(self)
     if not self.circleWindow.AddCustomDraw then return end
     if not pointerAngle then return end
 
-    local draw = self.circleWindow:AddCustomDraw()
+    local draw = self.circleWindow:AddCustomDraw(outter)
     self.segmentDraw = draw
-    draw.PositionOffset = {0, -majorD} -- padding
+    draw.PositionOffset = {0, -majorD - padding[2] * 2}
     local drawList = draw:CreateDrawList()
 
     local angleStart = pointerAngle + segmentAngle / 2
@@ -226,9 +245,11 @@ local function drawRingSegment(self)
         return {v[1] / scale, v[2] / scale}
     end
 
+    local realCenter = drawscale(add({majorR, majorR}, padding))
+
     drawList:SetThickness(thickness / scale)
     drawList:SetColor(WindowManager.GetGuiColor("ButtonHovered") or ColorUtils.HexToRGBA("FFCB8605"))
-    drawList:Arc(drawscale({majorR, majorR}), (minorR + thickness / 2) / scale, -angleStart, -angleEnd)
+    drawList:Arc(realCenter, (minorR + thickness / 2) / scale, -angleStart, -angleEnd)
 end
 
 --- @param self PieMenu
