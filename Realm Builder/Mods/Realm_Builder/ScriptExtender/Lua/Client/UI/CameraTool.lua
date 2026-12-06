@@ -142,6 +142,8 @@ function CameraTool:RenderPanel(parent)
     local mainArea = cT.MainArea
     local sideBar = cT.SideBar
 
+    self._cT = cT
+
     self:RenderPositionSaver(sideBar)
 
     self:RenderMainArea(mainArea)
@@ -227,15 +229,41 @@ function CameraTool:RenderOrbitalCameraControls(parent)
     local cH = ImguiElements.AddTree(parent, "Config")
     cH:SetOpen(false)
     local configTable = orbCamUI:RenderConfigTable(cH)
+
+    local ttt = parent:AddTable("CameraToolButtons", 2)
+    local tttr = ttt:AddRow()
+
+    local viewGizmoCreate = tttr:AddCell():AddButton("Create View Gizmo")
+    local viewGizmoDelete = tttr:AddCell():AddButton("Delete View Gizmo")
+
+    viewGizmoCreate.Size = {-EPSILON, 0}
+    viewGizmoDelete.Size = {-EPSILON, 0}
     
+    viewGizmoCreate.OnClick = function ()
+        if not IsInPhotoMode() then return end
+        orbCamUI:RenderViewGizmo()
+    end
+
+    viewGizmoDelete.OnClick = function ()
+        if not IsInPhotoMode() then return end
+        orbCamUI:DestroyGizmo()
+    end
+
     title.OnClick = function()
         local editor = RB_GLOBALS.TransformEditor
-        if orbCamUI:IsRunning() and not IsInPhotoMode() then
+        local isRunning = orbCamUI:IsRunning()
+        if isRunning and not IsInPhotoMode() then
             orbCamUI:Stop()
+            cH.Visible = false
+            title.Label = notRunningText
+            title.Highlight = false
             return
-        else
+        elseif not isRunning and IsInPhotoMode() then
             orbCamUI:Run()
+        elseif not isRunning and not IsInPhotoMode() then
+            return
         end
+
         if editor and editor.Target and #editor.Target > 0 then
             local add = Ext.Math.Add
             local div = Ext.Math.Div
@@ -264,18 +292,21 @@ function CameraTool:RenderOrbitalCameraControls(parent)
         end
 
         
-        local IsRunning = orbCamUI:IsRunning()
-        cH.Visible = IsRunning
-        title.Label = IsRunning and runningText or notRunningText
-        title.Highlight = IsRunning
+        local finalRunning = orbCamUI:IsRunning()
+        cH.Visible = finalRunning
+        title.Label = finalRunning and runningText or notRunningText
+        title.Highlight = finalRunning
     end
     cH.Visible = false
 
-    self.WindowOnClose["StopOrbitalCamera"] = function()
-        if orbCamUI:IsRunning() and not IsInPhotoMode() then
+    EventsSubscriber.RegisterOnPhotoModeChanged(function(isInPhotoMode)
+        if not isInPhotoMode then
             orbCamUI:Stop()
+            cH.Visible = false
+            title.Label = notRunningText
+            title.Highlight = false
         end
-    end
+    end)
 
     self.CameraToolKeybind:RegisterEvent("ToggleOrbitalCamera", function (e)
         if e.Event ~= "KeyDown" then return end

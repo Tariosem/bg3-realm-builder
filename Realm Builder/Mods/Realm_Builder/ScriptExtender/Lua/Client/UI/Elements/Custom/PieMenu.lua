@@ -40,7 +40,7 @@ end
 --- @field pickingTimer any
 --- @field startPos vec2
 --- @field segmentAngle number
---- @field innerRadius number
+--- @field majorRadius number
 --- @field uuid string
 --- @field AddOption fun(self: PieMenu, option: PieMenuOption)
 --- @field AddOptions fun(self: PieMenu, options: PieMenuOption[])
@@ -69,7 +69,7 @@ local function getSelectedIndex(self)
     local dx = mousePos[1] - self.startPos[1]
     local dy = mousePos[2] - self.startPos[2]
 
-    if dx * dx + dy * dy < self.innerRadius * self.innerRadius * self.scale * self.scale then
+    if dx * dx + dy * dy < self.majorRadius * self.majorRadius then
         return -1
     end
 
@@ -151,16 +151,18 @@ local function createFloatingTitle(self)
     local titleWindow = propWindow("PieMenuTitle_" .. self.uuid)
     titleWindow.NoBackground = true
     titleWindow.AlwaysAutoResize = false
-    titleWindow:AddText(self.title):SetColor("Text", {1, 1, 1, 1})
+    local t = titleWindow:AddText(self.title)
+    t:SetColor("Text", {1, 1, 1, 1})
+    t.Font = "Small"
     return titleWindow
 end
 
 --- @param self PieMenu
 local function drawRing(self)
     local scale = self.scale or 1
-    local minorR = self.innerRadius * 0.8
-    local majorR = self.innerRadius
-    local majorD = majorR * 2 * scale
+    local minorR = self.minorRadius
+    local majorR = self.majorRadius
+    local majorD = majorR * 2
     local startPos = self.startPos
     local center = {majorR, majorR}
 
@@ -171,17 +173,24 @@ local function drawRing(self)
     window.NoDecoration = true
     window.AlwaysAutoResize = true
 
+    StyleHelpers.SetAllPaddingToZero(window)
+
     local draw = window:AddCustomDraw({majorD, majorD})
     local drawList = draw:CreateDrawList()
     
-    local mul = function (a, b)
-        return {a[1] * b, a[2] * b}
+    local drawScale = function(v)
+        return {v[1] / scale, v[2] / scale}
     end
 
-    window:SetPos(sub(startPos, mul(center, scale)))
+    window:SetPos(sub(startPos, center))
     window:SetSize({majorD, majorD})
-    drawList:Circle(center, majorR)
-    drawList:Circle(center, minorR)
+    drawList:SetColor(WindowManager.GetGuiColor("Border") or ColorUtils.HexToRGBA("FF262626"))
+    drawList:Circle(drawScale(center), majorR / scale)
+    drawList:Circle(drawScale(center), minorR / scale)
+
+    drawList:SetColor(WindowManager.GetGuiColor("WindowBg") or ColorUtils.HexToRGBA("FF323232"))
+    drawList:SetThickness((majorR - minorR) / scale)
+    drawList:Circle(drawScale(center), (majorR) / scale)
 
     return window
 end
@@ -190,9 +199,9 @@ end
 local function drawRingSegment(self)
     local segmentAngle = self.segmentAngle
     local scale = self.scale or 1
-    local minorR = self.innerRadius * 0.8
-    local majorR = self.innerRadius
-    local majorD = self.innerRadius * 2 * scale
+    local minorR = self.minorRadius
+    local majorR = self.majorRadius
+    local majorD = self.majorRadius * 2
     local pointerAngle = self.lastAngle
 
     if self.segmentDraw then
@@ -206,16 +215,20 @@ local function drawRingSegment(self)
 
     local draw = self.circleWindow:AddCustomDraw()
     self.segmentDraw = draw
-    draw.PositionOffset = {0, -majorD - 4 * SCALE_FACTOR} -- padding
+    draw.PositionOffset = {0, -majorD} -- padding
     local drawList = draw:CreateDrawList()
 
     local angleStart = pointerAngle + segmentAngle / 2
     local angleEnd = angleStart - segmentAngle
     local thickness = majorR - minorR
 
-    drawList:SetThickness(thickness)
+    local function drawscale(v)
+        return {v[1] / scale, v[2] / scale}
+    end
+
+    drawList:SetThickness(thickness / scale)
     drawList:SetColor(WindowManager.GetGuiColor("ButtonHovered") or ColorUtils.HexToRGBA("FFCB8605"))
-    drawList:Arc({majorR, majorR}, minorR + thickness / 2, -angleStart, -angleEnd)
+    drawList:Arc(drawscale({majorR, majorR}), (minorR + thickness / 2) / scale, -angleStart, -angleEnd)
 end
 
 --- @param self PieMenu
@@ -308,7 +321,8 @@ function PieMenu.new(title)
         pickingTimer = nil,
         startPos = {0, 0},
         segmentAngle = 0,
-        innerRadius = 60 * SCALE_FACTOR,
+        majorRadius = 30 * SCALE_FACTOR,
+        minorRadius = 20 * SCALE_FACTOR,
         uuid = RBUtils.Uuid_v4(),
         scale = (Ext.IMGUI.GetViewportSize()[2] / 1610)
     }

@@ -1,9 +1,24 @@
 local eml = Ext.Math
 
-local tau = math.pi * 2
+local pi  = math.pi
+local tau = pi * 2
 local eps = EPSILON
+local hpi = pi / 2
+
+local x_axis = {1, 0, 0}
+local y_axis = {0, 1, 0}
+local z_axis = {0, 0, 1}
+
+local identity = {0, 0, 0, 1}
 
 local lerp = eml.Lerp
+local slerp = eml.QuatSlerp
+local axisAngle = function(axis, angle)
+    return eml.QuatRotateAxisAngle({0, 0, 0, 1}, axis, angle)
+end
+
+local quatDot = eml.QuatDot
+local quatNormalize = eml.QuatNormalize
 
 --- @param a vec3
 --- @param b vec3
@@ -36,16 +51,22 @@ local function getNDC()
     return calcNDC(mX, mY)
 end
 
+local function yawPitch(q)
+    local f = eml.QuatRotate(q, z_axis)
+    return math.atan(f[1], f[3]), -math.asin(eml.Clamp(f[2], -1, 1)) -- theta, phi
+end
+
+local function withTilt(q, tiltDeg)
+    if tiltDeg == 0 then return q end
+    return eml.QuatMul(q, axisAngle(z_axis, math.rad(tiltDeg)))
+end
+
 local deepCopy = RBUtils.DeepCopy
 
 --- @class OrbitalCamera
 --- @field camera CameraProxy
 --- @field target Vec3
 --- @field tTarget Vec3
---- @field theta number
---- @field tTheta number
---- @field phi number
---- @field tPhi number
 --- @field tilt number
 --- @field tTilt number
 --- @field sharpness number
@@ -73,10 +94,10 @@ function OrbitalCamera.new(cam)
     o.camera = cam or CameraProxy.new()
     
     o.target, o.distance = {0,0,0}, 10
-    o.theta, o.phi, o.tilt = 0, 0, 0
+    o.rot, o.tilt = deepCopy(identity), 0
 
     o.tTarget, o.tDistance = deepCopy(o.target), o.distance
-    o.tTheta, o.tPhi, o.tTilt = o.theta, o.phi, o.tilt
+    o.tRot, o.tTilt = deepCopy(o.rot), 0
 
     o.sharpness = 14
 
@@ -164,21 +185,7 @@ function OrbitalCamera:SetCameraTransform(transform)
     self:OnTransformChanged(transform)
 end
 
-local function calculateCameraQuat(theta, phi, tilt)
-    local rotX = eml.QuatRotateAxisAngle({0, 0, 0, 1}, {1, 0, 0}, phi)
-    local rotY = eml.QuatRotateAxisAngle({0, 0, 0, 1}, {0, 1, 0}, theta)
-
-    if tilt and tilt ~= 0 then
-        local tiltRad = math.rad(tilt)
-        local rotZ = eml.QuatRotateAxisAngle({0, 0, 0, 1}, {0, 0, 1}, tiltRad)
-        return eml.QuatMul(eml.QuatMul(rotY, rotX), rotZ)
-    end
-
-    return eml.QuatMul(rotY, rotX)
-end
-
-local function calculateCameraTransform(target, distance, theta, phi, tilt)
-    local rot = calculateCameraQuat(theta, phi, tilt)
+local function calculateCameraTransform(target, distance, rot)
     local dir = eml.QuatRotate(rot, {0, 0, -distance})
     local pos = eml.Add(target, dir)
 
@@ -187,7 +194,6 @@ local function calculateCameraTransform(target, distance, theta, phi, tilt)
         RotationQuat = rot,
         Scale = {1, 1, 1}
     }
-
 end
 
 function OrbitalCamera:Kick()
@@ -210,45 +216,44 @@ end
 function OrbitalCamera:Step(dt)
     local a = damp(self.sharpness, dt)
 
-    self.theta    = lerp(self.theta,    self.tTheta,    a)
-    self.phi      = lerp(self.phi,      self.tPhi,      a)
-    self.tilt     = lerp(self.tilt,     self.tTilt,     a)
+    self.rot      = slerp(self.rot, self.tRot, a)
+    self.tilt     = lerp(self.tilt, self.tTilt, a)
     self.distance = lerp(self.distance, self.tDistance, a)
     self.target   = lerpVec3(self.target, self.tTarget, a)
 
     local settled =
-        math.abs(self.tTheta - self.theta) < EPSILON and
-        math.abs(self.tPhi - self.phi) < EPSILON and
+        1 - math.abs(quatDot(self.rot, self.tRot)) < EPSILON and
         math.abs(self.tTilt - self.tilt) < EPSILON and
         math.abs(self.tDistance - self.distance) < EPSILON and
         eml.Length(eml.Sub(self.tTarget, self.target)) < EPSILON
 
     if settled then
-        self.theta, self.phi, self.tilt = self.tTheta, self.tPhi, self.tTilt
+        self.rot, self.tilt = self.tRot, self.tTilt
         self.distance = self.tDistance
         self.target = deepCopy(self.tTarget)
     end
 
-    self:SetCameraTransform(calculateCameraTransform(self.target, self.distance, self.theta, self.phi, self.tilt))
+    self:SetCameraTransform(calculateCameraTransform(self.target, self.distance, withTilt(self.rot, self.tilt)))
     return settled
 
 end
 
 function OrbitalCamera:Rotate(deltaX, deltaY)
-    self.tTheta = self.tTheta + deltaX * self.rotateSpeedX
-    self.tPhi   = self.tPhi   - deltaY * self.rotateSpeedY
+    local yaw   = axisAngle(y_axis, deltaX * self.rotateSpeedX)   -- world up, pre-multiply
+    local pitch = axisAngle(x_axis, -deltaY * self.rotateSpeedY)  -- local right, post-multiply
+    local q = quatNormalize(eml.QuatMul(eml.QuatMul(yaw, self.tRot), pitch))
+
+    self.tRot = q
     self:Kick()
 end
 
-function OrbitalCamera:SetRotation(theta, phi, tilt)
-    self.tTheta = theta
-    self.tPhi = phi
-    self.tTilt = tilt or self.tTilt
+function OrbitalCamera:SetRotation(rot)
+    self.tRot = rot
     self:Kick()
 end
 
 function OrbitalCamera:Move(deltaX, deltaY)
-    local rot = calculateCameraQuat(self.tTheta, self.tPhi, self.tTilt)
+    local rot   = withTilt(self.tRot, self.tTilt)
     local right = eml.QuatRotate(rot, {1, 0, 0})
     local up    = eml.QuatRotate(rot, {0, 1, 0})
     for i = 1, 3 do
@@ -326,7 +331,9 @@ function OrbitalCamera:Subscribe()
         end),
 
         InputEvents.SubscribeMouseWheel({}, function(e)
-            e:PreventAction()
+            if e.CanPreventAction then
+                e:PreventAction()
+            end
             self:Zoom(e.ScrollY)
         end),
 
@@ -360,8 +367,7 @@ function OrbitalCamera:Subscribe()
 end
 
 function OrbitalCamera:Reset()
-    self.tTheta = tau * math.floor(self.theta / tau + 0.5)
-    self.tPhi, self.tTilt = 0, 0
+    self.tDistance = 5
     self:Kick()
     if self.OnReset then self:OnReset() end
 end
@@ -427,10 +433,23 @@ function OrbitalCameraUI:SetTarget(target)
     self.controller:SetTarget(target)
 end
 
+function OrbitalCamera:InitFromTransform(t)
+    self.camera:SetTransform(deepCopy(t))
+    local rot = deepCopy(t.RotationQuat)
+
+    -- place the pivot in front of the camera so there's no jump on enter
+    local d = eml.Clamp(self.distance, self.minDistance, self.maxDistance)
+    local pivot = eml.Add(t.Translate, eml.QuatRotate(rot, {0, 0, d}))
+
+    self.rot, self.tRot = rot, deepCopy(rot)
+    self.tilt, self.tTilt = 0, 0
+    self.distance, self.tDistance = d, d
+    self.target, self.tTarget = pivot, deepCopy(pivot)
+end
+
 function OrbitalCameraUI:Run()
     local ct = self.controller
-    ct:SetTarget(deepCopy(_C().Transform.Transform.Translate))
-    ct.camera:SetTransform(deepCopy(RBGetCamera().Transform.Transform))
+    ct:InitFromTransform(RBGetCamera().Transform.Transform)
     ct:EnableControls()
 
     self:RenderViewGizmo()
@@ -471,6 +490,7 @@ function OrbitalCameraUI:RenderConfigTable(parent)
     end
 
     local fields = {
+        {name = "Damping Sharpness", var = "sharpness", type = "number", minValue = 1, maxValue = 20, step = 0.1},
         {name = "Rotate Speed X", var = "rotateSpeedX", type = "number", minValue = 0.1, maxValue = 10, step = 0.1},
         {name = "Rotate Speed Y", var = "rotateSpeedY", type = "number", minValue = 0.1, maxValue = 10, step = 0.1},
         {name = "Zoom Ratio", var = "zoomSpeed", type = "number", minValue = 0.1, maxValue = 1, step = 0.01},
@@ -506,16 +526,13 @@ end
 --- @field onHoverEnter fun()
 --- @field onHoverLeave fun()
 
-local pi = math.pi
-local sqrt2 = math.sqrt(2)
-
-local hardcode_axis_euler = {
-    ["X"]  = { theta = -pi / 2, phi = 0 },
-    ["-X"] = { theta =  pi / 2, phi = 0 },
-    ["Y"]  = { theta = nil,     phi =  pi / 2 },
-    ["-Y"] = { theta = nil,     phi = -pi / 2 },
-    ["Z"]  = { theta =  pi,     phi = 0 },
-    ["-Z"] = { theta =  0,      phi = 0 },
+local hardcode_axis_quat = {
+    ["X"]  = axisAngle(y_axis, -hpi),
+    ["-X"] = axisAngle(y_axis, hpi),
+    ["Y"]  = axisAngle(x_axis, hpi),
+    ["-Y"] = axisAngle(x_axis, -hpi),
+    ["Z"]  = axisAngle(y_axis, -pi),
+    ["-Z"] = deepCopy(identity),
 }
 
 -- Glyphs in a [-1,1] box, y up. Each entry is a polyline (list of points).
@@ -541,7 +558,7 @@ local minusGlyph = {{{-1, 0}, {1, 0}}}
 --- @param label "X"|"Y"|"Z"|"-X"|"-Y"|"-Z"
 --- @param color number[]
 --- @param toScreen fun(v:number[]):number[]
---- @param thickness number?
+--- @param thickness number
 local function drawXYZInCircle(draw, center, radius, label, color, toScreen, thickness)
     local isNeg = label:sub(1, 1) == "-"
     local letter = glyphs[isNeg and label:sub(2) or label]
@@ -558,16 +575,15 @@ local function drawXYZInCircle(draw, center, radius, label, color, toScreen, thi
                     center[2] - (p[2] * sy + oy) * unit,
                 })
             end
-            draw:Polyline(pts, false)
+            draw:Polyline(pts)
         end
     end
 
     draw:SetColor(color)
-    draw:SetThickness(thickness or radius * 0.12 / (toScreen({1, 0})[1]))
+    draw:SetThickness(thickness)
 
     if isNeg then
-        -- Minus on the left, letter squeezed to the right so both stay inside the circle.
-        drawGlyph(minusGlyph, 0.4, 1, -0.78, 0)
+        drawGlyph(minusGlyph, 0.4, 0.8, -0.78, 0)
         drawGlyph(letter, 0.65, 1, 0.3, 0)
     else
         drawGlyph(letter, 0.65, 1, 0, 0)
@@ -632,7 +648,7 @@ function OrbitalCameraUI:RenderViewGizmo()
         local radius = size / 2
         local aRadius = radius * (1 - sphereRadiusRate * 2) -- line radius for axis lines
         local sphereRadius = sphereRadiusRate * radius -- radius for the clickable spheres
-        local xyzThickness = radius * 0.12 / (scale({1, 0})[1])
+        local lineThickness = radius * 0.06 / drawScale
 
         local center = {size/2, size/2}
 
@@ -678,7 +694,7 @@ function OrbitalCameraUI:RenderViewGizmo()
             
             else
                 draw:SetColor(c)
-                draw:SetThickness(size / 50)
+                draw:SetThickness(lineThickness)
                 draw:Line(scale(center), scale(axisEnd))
             end
 
@@ -687,11 +703,11 @@ function OrbitalCameraUI:RenderViewGizmo()
                 draw:Circle(scale(sphereCenter), sphereRadius / drawScale, nil, true)
                 if isNeg then
                     draw:SetColor(c)
-                    draw:SetThickness(xyzThickness)
+                    draw:SetThickness(lineThickness)
                     draw:Circle(scale(sphereCenter), sphereRadius / drawScale, nil, false)
                 end
                 if hoverState[l] or not isNeg then
-                    drawXYZInCircle(draw, sphereCenter, sphereRadius, l, textColor, scale, xyzThickness)
+                    drawXYZInCircle(draw, sphereCenter, sphereRadius, l, textColor, scale, lineThickness)
                 end
 
                 sphereBtns[l] = {
@@ -700,7 +716,7 @@ function OrbitalCameraUI:RenderViewGizmo()
                     radius = sphereRadius,
                     l = l,
                     onClick = function ()
-                        self.controller:SetRotation(hardcode_axis_euler[l].theta or self.controller.tTheta, hardcode_axis_euler[l].phi or self.controller.tPhi)
+                        self.controller:SetRotation(hardcode_axis_quat[l])
                     end,
                 }
             end
@@ -756,6 +772,7 @@ function OrbitalCameraUI:RenderViewGizmo()
     end)
 
     local hoverTimer = Timer:EveryFrame(function()
+        if not IsInPhotoMode() then self:DestroyGizmo() return end
         if lastMouse then
             local mouseX, mouseY = PickingUtils.GetCursorPos()
             local deltaX, deltaY = mouseX - lastMouse[1], mouseY - lastMouse[2]
@@ -819,8 +836,7 @@ function OrbitalCameraUI:Serialize()
     return {
         target = deepCopy(ct.target),
         distance = ct.distance,
-        theta = ct.theta,
-        phi = ct.phi,
+        rot = deepCopy(ct.rot),
         tilt = ct.tilt
     }
 end
@@ -829,8 +845,7 @@ function OrbitalCameraUI:Unserialize(data)
     local ct = self.controller
     ct.tTarget = deepCopy(data.target)
     ct.tDistance = data.distance
-    ct.tTheta = data.theta
-    ct.tPhi = data.phi
+    ct.rot = data.rot
     ct.tTilt = data.tilt
     ct:Kick()
 end

@@ -11,6 +11,20 @@ local clientVisualDummies = {}
 local isInMirror = false
 local isInPhotoMode = false
 
+local callbacks = {
+    onPhotoModeChanged = {},
+}
+
+--- @param callback fun(isInPhotoMode:boolean)
+function EventsSubscriber.RegisterOnPhotoModeChanged(callback)
+    table.insert(callbacks.onPhotoModeChanged, callback)
+end
+
+local function triggerPhotoModeChanged(isInPhotoMode)
+    for _, callback in pairs(callbacks.onPhotoModeChanged) do
+        callback(isInPhotoMode)
+    end
+end
 
 local function postUpdateDummies()
     local dummiesInfo = {}
@@ -22,6 +36,7 @@ local function postUpdateDummies()
             dummyUpdateTimer = nil
             isInPhotoMode = false
             isInMirror = false
+            triggerPhotoModeChanged(false)
             return
         end
         if not dummy.Visual or not dummy.Visual.Visual then
@@ -71,6 +86,10 @@ Ext.Entity.OnCreate("HasDummy", function (entity)
     if not uuid then return end
 
     Debug("Found dummy and coresponding party member : " .. entity.DisplayName.Name:Get())
+    local ok, err = pcall(triggerPhotoModeChanged, true)
+    if err then
+        Debug("Error triggering photo mode changed: " .. err)
+    end
     isInPhotoMode = true
     clientVisualDummies[uuid] = entity.HasDummy.Entity
 

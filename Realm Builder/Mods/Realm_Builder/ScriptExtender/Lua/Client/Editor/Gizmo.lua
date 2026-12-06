@@ -174,7 +174,7 @@ function TransformGizmo:BuildPrimitives()
             Name = axisName .. "Quad",
             Outline = true,
             OutlineColor = self.Visualizer:GetDefaultColor(axisName),
-            OutlineThickness = 5
+            OutlineThickness = 3
         }
 
         self.Primitives[axisName .. "Quad"] = prim
@@ -197,7 +197,7 @@ function TransformGizmo:BuildPrimitives()
         Radius = picker_constants.BOUNDING_SPHERE.Radius,
         Color = {0.7, 0.7, 0.7, 0.7},
         Transform = self.Transform,
-        Thickness = 10
+        Thickness = 5
     }
 
     self.Primitives["BoundingCircle"] = primitives[#primitives]
