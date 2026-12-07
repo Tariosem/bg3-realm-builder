@@ -1,6 +1,7 @@
 --- @class IconBrowserMiscOptions
 --- @field Name string
 --- @field Values string[]
+--- @field Tooltip string[]|nil
 --- @field Default string
 --- @field OnSelect fun(self: IconBrowserMiscOptions, value:string, browser: IconBrowser)
 
@@ -495,7 +496,7 @@ function IconBrowser:RenderMiscMenu()
 
         local selected = self.MiscValues[option.Name] or option.Default or option.Values[1]
         local items = {}
-        for _, value in ipairs(option.Values) do
+        for i, value in ipairs(option.Values) do
             local item = menu:AddSelectable(value)
             item.Selected = selected == value
             item.OnClick = function()
@@ -504,6 +505,9 @@ function IconBrowser:RenderMiscMenu()
                 for _, v in ipairs(items) do
                     v.Selected = v.Label == value
                 end
+            end
+            if option.Tooltip and option.Tooltip[i] then
+                item:Tooltip():AddText(option.Tooltip and option.Tooltip[i] or ""):SetColor("Text", {1, 1, 1, 1})
             end
             table.insert(items, item)
         end

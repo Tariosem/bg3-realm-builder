@@ -198,6 +198,23 @@ function VisualResourceManager:PopulateAllVisualResources()
             Path = path,
         }
 
+        ::continue::
+    end
+    
+    local elapsed = Ext.Timer.MonotonicTime() - now
+    --RBPrintPurple("[Realm Builder] Populated " .. #visualResources .. " visual resources in " .. string.format("%.2f", elapsed) .. " ms.")
+
+
+    self.populated = true
+    return #visualResources, elapsed
+end
+
+function VisualResourceManager:PopulateFolderTrie()
+    self.CachedTrie = {}
+
+    local now = Ext.Timer.MonotonicTime()
+
+    for id, res in pairs(self.Data) do
         local s = RBStringUtils.GetPathAfterData(res.SourceFile or "")
         local paths = RBStringUtils.SplitByString(s, "/")
 
@@ -214,17 +231,13 @@ function VisualResourceManager:PopulateAllVisualResources()
                 trieNode.Resources[id] = true
             end
         end
-
-    
-        ::continue::
     end
-    
+
     local elapsed = Ext.Timer.MonotonicTime() - now
-    --RBPrintPurple("[Realm Builder] Populated " .. #visualResources .. " visual resources in " .. string.format("%.2f", elapsed) .. " ms.")
 
+    RBPrintPurple("[Realm Builder] Populated Visual Resource Folder Trie in " .. string.format("%.2f", elapsed) .. " ms.")
 
-    self.populated = true
-    return #visualResources, elapsed
+    self.triePopulated = true
 end
 
 function VisualResourceManager:ValidateVisualResourcePath(pathParts)

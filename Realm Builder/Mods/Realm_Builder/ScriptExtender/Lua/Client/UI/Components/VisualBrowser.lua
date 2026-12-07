@@ -7,6 +7,7 @@ VisualBrowser.MiscOptions = {
     {
         Name = "Folder View",
         Values = { "On", "Off" },
+        Tooltip = { "Will populated a folder explorer view of the resources." },
         Default = "Off",
         OnSelect = function(_, value, browser)
             browser.folderView = value == "On"
@@ -32,6 +33,11 @@ function VisualBrowser:RenderPage()
 
     if self.folderView then
         self.iconsContainer.Visible = false
+
+        if not self.dataManager.triePopulated then
+            self.dataManager:PopulateFolderTrie()
+        end
+
         self.folderExplorer = ImguiElements.AddFolderExplorer(self.iconsWindow, {
             root = self.dataManager.CachedTrie,
             resType = "Visual",
