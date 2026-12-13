@@ -392,7 +392,8 @@ function EffectsManager:UpdateStatus(data)
 
     stat:Sync()
     --PrintDivider("UpdateStatus")
-    return stat
+    --- @diagnostic disable-next-line
+    return stat 
 end
 
 --- @param data RB_CustomStatusData

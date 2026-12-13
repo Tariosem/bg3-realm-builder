@@ -1,6 +1,7 @@
 --- @class RB_EffectTab
 --- @field uuid GUIDSTRING
 --- @field entry RB_Effect
+--- @field effectEntries RB_EffectDragDropData[]
 --- @field Casters table<GUIDSTRING, GUIDSTRING[]>
 --- @field new fun(uuid: GUIDSTRING): RB_EffectTab
 --- @field Add fun(uuid: GUIDSTRING): RB_EffectTab
@@ -19,13 +20,13 @@ function RBEffectTab:Render(parent)
 
     local tabBar = parent:AddTabBar("##" .. self.uuid)
 
-    local profileTab = tabBar:AddTabItem(GetLoca("Profile"))
-
-    self:RenderProfileTab(profileTab)
-
     local effectsTab = tabBar:AddTabItem(GetLoca("Effects"))
 
     self:RenderEffectsTab(effectsTab)
+
+    local profileTab = tabBar:AddTabItem(GetLoca("Profile"))
+
+    self:RenderProfileTab(profileTab)
 end
 
 function RBEffectTab:GetCasterAndTargetLists()
@@ -82,14 +83,16 @@ function RBEffectTab:RenderEffectList(parent)
 
     local fxNames = effectManager.Data[self.uuid].FxNames or {}
 
+    --- @type RB_EffectDragDropData[]
     local effectEntries = {}
-    for _, fxName in ipairs(fxNames) do
+    for i, fxName in ipairs(fxNames) do
         local effectEntry = effectManager.Data[fxName]
         if effectEntry then
             local effectData = RBEffectUtils.CreateEffectDragDropDataFromEffect(effectEntry)
             table.insert(effectEntries, effectData)
         end
     end
+    self.effectEntries = effectEntries
 
     EffectTabComponents:AddEffectList(childWindow, "Effects", effectEntries, function(tree, effectEntry)
         ImguiElements.AddReadOnlyAttrTable(tree, effectEntry)
@@ -120,14 +123,15 @@ function RBEffectTab:PlayEffect()
     local fxNames = effectManager.Data[self.uuid].FxNames or {}
     --- @type RB_Effect[]
     local effectEntries = {}
-    for _, fxName in ipairs(fxNames) do
+    for i, fxName in ipairs(fxNames) do
         local effectEntry = effectManager.Data[fxName]
-        if effectEntry then
+        if effectEntry and (not self.effectEntries[i] or not self.effectEntries[i].Disabled) then
             table.insert(effectEntries, effectEntry)
         end
     end
 
     for _, effectEntry in ipairs(effectEntries) do
+        
         --- @type RB_EffectPlayData
         local playData = {
             FxName = effectEntry.Uuid,
@@ -145,6 +149,7 @@ function RBEffectTab:PlayEffect()
         end
 
         table.insert(playDatas, playData)
+        ::continue::
     end
 
     NetChannel.PlayEffect:SendToServer(playDatas)

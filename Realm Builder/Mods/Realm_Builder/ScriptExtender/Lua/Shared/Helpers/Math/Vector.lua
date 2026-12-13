@@ -1,3 +1,5 @@
+--- @diagnostic disable
+
 --- @class VectorBase: number[]
 Vector = {}
 

@@ -104,6 +104,7 @@ function OutlinerMenu:RenderMenu()
     local utilsLoca = GetLoca("Utils")
     local detachLoca = GetLoca("Detach")
     if self.isWindow then
+        --- @diagnostic disable-next-line
         self.mainMenu = self.panel:AddMainMenu()
         self.debugMenu = self.mainMenu:AddMenu(utilsLoca)
         self.detachButton = self.mainMenu:AddMenu(detachLoca)
@@ -459,7 +460,20 @@ function OutlinerMenu:RenderTreeList()
     end
 
     treeList.RenderCustomTopBar = function (sel, panel)
-        self:RenderTreeListTopBarFilter(panel)
+        local selectable = panel:AddSelectable("Filter Settings##TopBarSelectable")
+        local popup = panel:AddPopup("TreeListCustomTopbar")
+
+        selectable.OnClick = function()
+            popup:Open()
+            selectable.Selected = self.HasAnyFilter and self:HasAnyFilter() or false
+        end
+
+        self.UpdateTopBarFilter = function ()
+            if not self.HasAnyFilter then return end
+            selectable.Selected = self:HasAnyFilter()
+        end
+
+        self:RenderTreeListTopBarFilter(popup)
     end
 
     treeList:Render()
@@ -1218,6 +1232,9 @@ function OutlinerMenu:RenderTreeListTopBarFilter(panel)
         if treeList.RefreshSearch then
             treeList:RefreshSearch()
         end
+        if self.UpdateTopBarFilter then
+            self:UpdateTopBarFilter()
+        end
     end
     updateFilteredCandiates()
 
@@ -1372,5 +1389,9 @@ function OutlinerMenu:RenderTreeListTopBarFilter(panel)
         groupSub:Unsubscribe()
         tagSub:Unsubscribe()
         self.CollapseFilterPanel = function () end
+    end
+
+    self.HasAnyFilter = function()
+        return (selectedGroup ~= nil) or (#includedTags > 0) or (noteFilter ~= nil and noteFilter ~= "")
     end
 end

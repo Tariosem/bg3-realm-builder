@@ -1,4 +1,5 @@
 --- @class EffectBrowser : IconBrowser
+--- @field selectedEffectUuid string?
 --- @field SaveToConfig fun(self:EffectBrowser)
 EffectBrowser = _Class("EffectBrowser", IconBrowser)
 
@@ -82,6 +83,12 @@ function EffectBrowser:RenderIcon(entry, cell)
     end
     
     iconImage.OnClick = function()
+        if self.selectedEffectUuid == entry.Uuid then
+            self.selectedEffectUuid = nil
+        else
+            self.selectedEffectUuid = entry.Uuid
+        end
+
         if not popup then
             popup = cell:AddPopup("IconPopup")
             popup.IDContext = entry.Uuid .. "Popup" .. RBUtils.Uuid_v4()
@@ -95,10 +102,6 @@ function EffectBrowser:RenderIcon(entry, cell)
             ImguiElements.AddReadOnlyAttrTable(popup, attrs)
         end
         popup:Open()
-
-        if self.iconToName then
-            iconImage.Selected = false
-        end
     end
 
     iconImage.OnHoverEnter = function ()

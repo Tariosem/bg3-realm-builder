@@ -119,7 +119,28 @@ function EffectsMenu:Render()
     local childWin = self.panel:AddChildWindow("EffectsMenuPanelChildWindow")
     self.customEffectsChildWin = childWin
 
+    Ext.OnNextTick(function()
+        childWin.Size = { -20, 800 * SCALE_FACTOR }
+    end)
+    childWin.NoResize = false
+
+    local _, screenHeight = UIHelpers.GetScreenSize()
+    local sliderHeight = ImguiHelpers.SafeAddSliderInt(self.panel, "##windowHeight", 800 * SCALE_FACTOR, screenHeight, 200)
+    sliderHeight:SetColor("Text", {0,0,0,0})
+    sliderHeight.SameLine = true
+    sliderHeight.Vertical = true
+    sliderHeight.VerticalSize = {20, 800 * SCALE_FACTOR + 1}
+    sliderHeight.Value = RBUtils.ToVec4Int(800 * SCALE_FACTOR)
+    sliderHeight.OnChange = function(slider)
+        local height = slider.Value[1]
+        childWin.Size = { -20, height + 1}
+        sliderHeight.VerticalSize = {20, height + 1}
+    end
+
     self:RenderCustomEffects(childWin)
+
+    local focusWin = self.panel:AddChildWindow("EffectsMenuPanelFocusWindow")
+    self.focusWin = focusWin
 end
 
 --- @param parent ExtuiTreeParent
@@ -195,7 +216,7 @@ function EffectsMenu:RenderCustomEffects(parent)
                 effectSelectable.Selected = false
                 local tab = existingTab
                 if tab then
-                    tab:Focus()
+                    self:FocusTab(tab)
                     return
                 end
 
@@ -208,6 +229,7 @@ function EffectsMenu:RenderCustomEffects(parent)
                 else
                     tab = CustomEffectTab:Add(entry)
                 end
+                self:FocusTab(tab)
                 tab.OnChange = tabOnChange
                 self.customEffectsTabs[uuid] = tab
             end
@@ -244,14 +266,15 @@ function EffectsMenu:RenderCustomEffects(parent)
             local createPopup = createEffectCell:AddPopup("createPopup")
             local ctxMenu = ImguiElements.AddContextMenu(createPopup, "Create A Blank Effect")
             ctxMenu:AddItem("New Effect", function()
-                local newName, entry = self:RegisterNewEntry(GetLoca("New Effect"))
+                local newName, entry = self:RegisterNewEntry(self:FindUniqueName(GetLoca("New Effect")))
                 local tab = CustomEffectTab:Add(entry)
+                self:FocusTab(tab)
                 self.customEffectsTabs[newName] = tab
                 refreshCustomEffects()
-            end)
+            end):Tooltip():AddText("Caution: [Effect] will disappear on party members\n if you enter photo mode, use [Status] or [Spell] instead."):SetColor("Text", {1, 0.5, 0.5, 1})
 
             ctxMenu:AddItem("New Spell", function()
-                local uuid, entry = self:RegisterNewEntry(GetLoca("New Spell"))
+                local uuid, entry = self:RegisterNewEntry(self:FindUniqueName(GetLoca("New Spell")))
                 entry.Icon = "GenericIcon_Intent_Damage"
                 entry.StatsType = "SpellData"
 
@@ -261,12 +284,13 @@ function EffectsMenu:RenderCustomEffects(parent)
 
                 --- @diagnostic disable-next-line
                 local tab = SpellTab:Add(entry)
+                self:FocusTab(tab)
                 self.customEffectsTabs[uuid] = tab
                 refreshCustomEffects()
             end)
 
             ctxMenu:AddItem("New Status", function()
-                local uuid, entry = self:RegisterNewEntry(GetLoca("New Status"))
+                local uuid, entry = self:RegisterNewEntry(self:FindUniqueName(GetLoca("New Status")))
                 entry.Icon = "PassiveFeature_CosmicOmen"
                 entry.StatsType = "StatusData"
 
@@ -276,6 +300,7 @@ function EffectsMenu:RenderCustomEffects(parent)
 
                 --- @diagnostic disable-next-line
                 local tab = StatusTab:Add(entry)
+                self:FocusTab(tab)
                 self.customEffectsTabs[uuid] = tab
                 refreshCustomEffects()
             end)
@@ -298,12 +323,49 @@ function EffectsMenu:RenderCustomEffects(parent)
     refreshCustomEffects()
 end
 
+--- @param tab RB_EffectTab
+function EffectsMenu:FocusTab(tab)
+    if not tab then return end
+    ImguiHelpers.DestroyAllChildren(self.focusWin)
+    tab:Render(self.focusWin)
+    self.focusWin.Visible = true
+end
+
+local function leftPadNumber(num, length)
+    local str = tostring(num)
+    while #str < length do
+        str = "0" .. str
+    end
+    return str
+end
+
+function EffectsMenu:FindUniqueName(baseName)
+    local name = baseName
+    local counter = 1
+    while true do
+        local exists = false
+        for _, entry in pairs(self.customEffects) do
+            if entry.DisplayName == name then
+                exists = true
+                break
+            end
+        end
+
+        if not exists then
+            return name
+        end
+
+        counter = counter + 1
+        name = baseName .. "_" .. leftPadNumber(counter, 3)
+    end
+end
+
 function EffectsMenu:RegisterNewEntry(basename)
     local uuid = RBUtils.Uuid_v4()
 
     --- @type RB_CustomEffectData
     local entry = {
-        DisplayName = basename or "New Effect",
+        DisplayName = basename or self:FindUniqueName(GetLoca("New Effect")),
         Uuid = uuid,
         Description = "",
         Icon = "GenericIcon_Intent_Utility",

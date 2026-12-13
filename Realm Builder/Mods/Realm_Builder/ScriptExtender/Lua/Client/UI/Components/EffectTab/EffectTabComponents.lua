@@ -18,6 +18,7 @@ EffectDragDropFlag = effectDragDropFlag
 --- @field Scale number
 --- @field Duration number
 --- @field TimeOffset number
+--- @field Disabled boolean
 
 RBEffectUtils = RBEffectUtils or {}
 
@@ -210,61 +211,56 @@ function effectTabComponents:AddEffectEntry(parent, effectEntry, expanded)
     return tree
 end
 
+local addBtnHint = [[Drag a effect from the browser and drop here to add it;
+Or select an effect by click it and then click here to add it.]]
+
+local function tryToReadEffectFromBrowser()
+    local effectBrowser = RB_GLOBALS.MainMenu.browsers.effect
+    if not effectBrowser or not effectBrowser.selectedEffectUuid then return nil end
+    local effectManager = RB_GLOBALS.MultiEffectManager
+    local entry = effectManager.Data[effectBrowser.selectedEffectUuid]
+    if not entry then return nil end
+    local effectData = RBEffectUtils.CreateEffectDragDropDataFromEffect(entry)
+    return effectData
+end
+
 --- @param parent ExtuiTreeParent
 --- @param handleDrop fun(droppedData: RB_EffectDragDropData)
-function effectTabComponents:AddEffectListPlusCircle(parent, handleDrop)
-    local group = parent:AddGroup("Effect List Actions##" .. parent.Label)
+function effectTabComponents:AddEffectListAddBtn(parent, handleDrop)
+    local addBtn = parent:AddImageButton("AddEffects", RB_ICONS.Plus_Square, IMAGESIZE.FRAME)
+    
+    addBtn:Tooltip():AddText(addBtnHint):SetColor("Text", {1, 1, 1, 1})
 
-    local addButton = group:AddImageButton("##" .. parent.Label, RB_ICONS.Plus_Circle_Fill, IMAGESIZE.FRAME)
-    local uuidOrNameInput = group:AddInputText("##Effect_UuidOrName_Input_" .. parent.Label, "")
-    uuidOrNameInput.Hint = "Enter Effect UUID or Name"
-    uuidOrNameInput.SameLine = true
-    uuidOrNameInput.EnterReturnsTrue = true
-
-    StyleHelpers.ApplyBorderlessImageButtonStyle(addButton)
-
-    addButton.OnClick = function ()
-        local effectManager = RB_GLOBALS.MultiEffectManager
-        local input = uuidOrNameInput.Text
-        if input == "" then
-            return
-        end
-
-        local effectEntry = effectManager.Data[input]
-        if not effectEntry then
-            local findName = effectManager.EffectNameToUuid[input]
-            if findName then
-                effectEntry = effectManager.Data[findName]
-            end
-        end
-        if not effectEntry then
-            return
-        end
-
-        handleDrop(RBEffectUtils.CreateEffectDragDropDataFromEffect(effectEntry or {}))
-
-        uuidOrNameInput.Text = ""
+    addBtn.OnClick = function ()
+        local effectData = tryToReadEffectFromBrowser()
+        if not effectData then return end
+        handleDrop(effectData)
     end
-    addButton.OnHoverEnter = function ()
-        addButton.Tint = {1, 1, 1, 0.5}
-    end
-    addButton.OnHoverLeave = function ()
-        addButton.Tint = {1, 1, 1, 1}
+    
+    addBtn.DragDropType = EffectDragDropFlag
+    addBtn.OnDragDrop = function (sel, drop)
+        local droppedEffect = drop.UserData and drop.UserData.Effect
+        if not droppedEffect then return end
+        handleDrop(droppedEffect)
     end
 
-    uuidOrNameInput.OnChange = function (e)
-        if e.EnterReturnsTrue then addButton.OnClick() end
-    end
+    addBtn.OnHoverEnter = function ()
+       local tt = addBtn:Tooltip()
+       ImguiHelpers.DestroyAllChildren(tt)
 
-    local eles = { uuidOrNameInput, addButton }
-    for _, ele in ipairs(eles) do
-        ele.DragDropType = effectDragDropFlag
-        ele.OnDragDrop = function (sel, drop)
-            handleDrop(drop.UserData and drop.UserData.Effect or {})
-        end
-    end
+       local effectData = tryToReadEffectFromBrowser()
+       if not effectData then
+           tt:AddText(addBtnHint):SetColor("Text", {1, 1, 1, 1})
+           return
+       end
 
-    return group
+       
+       tt:AddText("Add effect: ")
+       tt:AddImage(effectData.Icon, IMAGESIZE.FRAME)
+       local t = tt:AddText(effectData.EffectName)
+       t.SameLine = true
+       t:SetColor("Text", {1, 1, 1, 1})
+    end
 end
 
 --- @param parent ExtuiTreeParent

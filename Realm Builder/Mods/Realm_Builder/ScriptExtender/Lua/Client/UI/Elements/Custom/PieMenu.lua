@@ -261,12 +261,6 @@ local function endPicking(self, manualInput)
         self.pickingTimer = nil
     end
 
-    local selectedIndex = manualInput or getSelectedIndex(self)
-    if selectedIndex >= 0 and self.options[selectedIndex] then
-        local option = self.options[selectedIndex]
-        option.Callback(option, self)
-    end
-
     for _, window in ipairs(self.windows) do
         if window.UserData and window.UserData.Animation then
             window.UserData.Animation:Stop()
@@ -278,6 +272,12 @@ local function endPicking(self, manualInput)
     self.segmentDraw = nil
 
     self.windows = {}
+
+    local selectedIndex = manualInput or getSelectedIndex(self)
+    if selectedIndex >= 0 and self.options[selectedIndex] then
+        local option = self.options[selectedIndex]
+        option.Callback(option, self)
+    end
 end
 
 --- @param self PieMenu

@@ -1,3 +1,15 @@
+--- @enum RB_BrowserType
+local RB_BrowserType = {
+    Item = "item",
+    Effect = "effect",
+    Visual = "visual",
+    Character = "character",
+    Scenery = "scenery",
+    Prefab = "prefab",
+    Construction = "construction",
+    CCAV = "CCAV"
+}
+
 --- @generic T
 --- @class RB_MainMenu
 --- @field isValid boolean
@@ -6,7 +18,7 @@
 --- @field sceneMenu SceneMenu
 --- @field styleMenu StyleMenu
 --- @field browserMenu PieMenu
---- @field browsers table<string, IconBrowser<T>>
+--- @field browsers table<RB_BrowserType, IconBrowser<T>>
 --- @field panel ExtuiWindowBase
 --- @field tabBar ExtuiTabBar
 --- @field FocusOnTab fun(self:RB_MainMenu, guid:string, doDetach:boolean|nil)

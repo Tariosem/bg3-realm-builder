@@ -37,9 +37,9 @@ function ConfirmPopup:_createWindow(message, confirmText, cancelText, confirmCal
     local scale = UIHelpers.GetUIScale() or 1
 
     local baseHeight = screenHeight * 0.12
-    local baseWidth = baseHeight * 3.5
+    local baseWidth = baseHeight * 10
 
-    local width = math.max(baseWidth , #message * 20 + 200) * scale --baseWidth * scale
+    local width = math.max(baseWidth , #message * 20 + 200) * scale 
     local height = baseHeight
 
     self.panel = Ext.IMGUI.NewWindow("RB_ConfirmPopup")
@@ -103,8 +103,8 @@ function ConfirmPopup:_buildContent(width, height, message, confirmText, cancelT
     local buttonWidth = width * 0.2
     local buttonHeight = height * 0.25
 
-    confirmButton.Size = {buttonWidth, buttonHeight}
-    cancelButton.Size = {buttonWidth, buttonHeight}
+    confirmButton.Size = {-EPSILON, 0}
+    cancelButton.Size = {-EPSILON, 0}
 
     confirmButton:SetStyle("ButtonTextAlign", 0.5)
     cancelButton:SetStyle("ButtonTextAlign", 0.5)

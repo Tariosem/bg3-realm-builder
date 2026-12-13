@@ -134,18 +134,13 @@ function TreeList:Destroy()
 end
 
 function TreeList:RenderTopBar()
-    local customPopup = self.panel:AddPopup("TreeListCustomTopbar")
-    local customPopupButton = self.panel:AddSelectable("Filter Settings##" .. self.label .. "TopBarSelectable")
-    self:RenderCustomTopBar(customPopup)
-    customPopupButton.OnClick = function()
-        customPopupButton.Selected = false
-        customPopup:Open()
-    end
+    self:RenderCustomTopBar(self.panel)
     local rightA, leftA, topbar = ImguiElements.AddRightAlignCell(self.panel)
 
     self.topBar = topbar
     local searchInput = leftA:AddInputText("") --[[@as ExtuiInputText]]
     searchInput.IDContext = "TreeList" .. self.label .. "Search"
+    searchInput.SizeHint = { -EPSILON, 0 }
 
     searchInput.Hint = "Search..."
     searchInput.Text = self.SearchKeyword or ""
@@ -153,15 +148,6 @@ function TreeList:RenderTopBar()
         self.SearchKeyword = searchInput.Text
         self:Hide(searchInput.Text)
     end)
-
-    --[[local settingPopup = rightA:AddPopup("##" .. self.label .. "SettingsPopupSettings")
-    
-    local openSettingsBtn = rightA:AddImageButton("##" .. self.label .. "SettingsBtn", RB_ICONS.Sliders, IMAGESIZE.ROW)
-    openSettingsBtn.OnClick = function()
-        settingPopup:Open()
-    end
-    StyleHelpers.ApplyBorderlessImageButtonStyle(openSettingsBtn)]]
-    --local alignedTable = ImguiElements.AddAlignedTable(self.panel)
     
     self.RefreshSearch = searchInput.OnChange
 end

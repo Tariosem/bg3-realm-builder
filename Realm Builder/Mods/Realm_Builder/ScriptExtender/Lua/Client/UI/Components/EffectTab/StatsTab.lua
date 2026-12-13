@@ -198,6 +198,11 @@ function StatsTab:RenderEffectTypeList(parent, effectType)
         handleDragDrop(dropped.UserData.Effect)
         refreshListFn()
     end
+
+    EffectTabComponents:AddEffectListAddBtn(subTree.FixedCell, function (dropped)
+        handleDragDrop(dropped)
+        refreshListFn()
+    end)
 end
 
 --- @param obj RB_CustomStatsData

@@ -7,6 +7,7 @@
 --- @class CustomEffectTab : RB_EffectTab
 --- @field entry RB_CustomEffectData
 --- @field panel ExtuiWindow
+--- @field parent ExtuiTreeParent
 CustomEffectTab = _Class("CustomEffectTab", RBEffectTab)
 
 function CustomEffectTab:__init(entry)
@@ -15,12 +16,6 @@ function CustomEffectTab:__init(entry)
     self.Casters = {}
 
     self.loopHandles = {}
-
-    local window = WindowManager.RegisterWindow(self.uuid, entry.DisplayName)
-
-    self.panel = window
-    window.Closeable = true
-    window.Open = false
 end
 
 --- @param parent ExtuiTreeParent
@@ -171,16 +166,6 @@ function CustomEffectTab:RenderProfileTab(parent)
     imageHeader.DragDropType = EffectDragDropFlag
     imageHeader.OnDragDrop = iconHeaderOnDragDrop
 
-
-    local function updateDisplayName()
-        local lastPos, lastSize = self.panel.LastPosition, self.panel.LastSize
-        WindowManager.DeleteWindow(self.panel)
-        self.panel = WindowManager.RegisterWindow(self.uuid, entry.DisplayName, lastPos, lastSize)
-        self.panel.Closeable = true
-        self:Render(self.panel)
-        self.panel.Open = true
-    end
-
     local alignedTable = ImguiElements.AddAlignedTable(parent)
     alignedTable.SameLine = true
 
@@ -189,7 +174,6 @@ function CustomEffectTab:RenderProfileTab(parent)
 
     local function renameDisplayName()
         entry.DisplayName = displayNameInput.Text
-        updateDisplayName()
         if self.OnChange then
             self:OnChange()
         end
@@ -377,9 +361,9 @@ function CustomEffectTab:RenderEffectList(parent)
         if not droppedEffect then return end
         newEffectDropped(droppedEffect)
     end
-    
-    EffectTabComponents:AddEffectListPlusCircle(childWindow:AddGroup("NewEffects"), newEffectDropped)
 
+    EffectTabComponents:AddEffectListAddBtn(rootTree.FixedCell, newEffectDropped)
+    
     effectsGroup.DragDropType = EffectDragDropFlag
     effectsGroup.OnDragDrop = function (sel, drop)
         local droppedEffect = drop.UserData and drop.UserData.Effect
@@ -388,16 +372,9 @@ function CustomEffectTab:RenderEffectList(parent)
     end
 end
 
-function CustomEffectTab:Add(entry)
-    local instance = self.new(entry)
-    local window = instance.panel
-    instance:Render(window)
-    window.Open = true
+function CustomEffectTab:Add(entry, parent)
+    local instance = self.new(entry, parent)
     return instance
-end
-
-function CustomEffectTab:Focus()
-    ImguiHelpers.FocusWindow(self.panel)
 end
 
 function CustomEffectTab:PlayEffect()
