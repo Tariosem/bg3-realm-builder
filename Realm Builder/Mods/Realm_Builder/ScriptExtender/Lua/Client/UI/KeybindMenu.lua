@@ -84,16 +84,23 @@ function KeybindMenu:Render(parent)
 end
 
 function KeybindMenu:RenderFileMenu(refreshFunc)
-    local saveBtn = self.panel:AddButton("Save Keybindings")
+    local tt = self.panel:AddTable("##FileMenuTT", 2)
+    local row = tt:AddRow()
+
+    local saveBtn = row:AddCell():AddButton("Save Keybindings")
     saveBtn.OnClick = function()
         KeybindManager:SaveToFile()
     end
 
-    local loadBtn = self.panel:AddButton("Load Keybindings")
+    local loadBtn = row:AddCell():AddButton("Load Keybindings")
     loadBtn.SameLine = true
     loadBtn.OnClick = function()
         KeybindManager:LoadFromFile()
         refreshFunc()
+    end
+
+    for _, btn in pairs({saveBtn, loadBtn}) do
+        btn.Size = { -EPSILON, 0 }
     end
 end
 

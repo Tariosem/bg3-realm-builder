@@ -318,12 +318,18 @@ end
 
 --- @param parent ExtuiTreeParent
 function SpellTab:RenderControlPanel(parent)
-    local playBtn = parent:AddButton("Cast Spell")
+    local tt = parent:AddTable("##ControlPanelTT", 4)
+    local row = tt:AddRow()
+    local function cell()
+        return row:AddCell()
+    end
+
+    local playBtn = cell():AddButton("Cast Spell")
     playBtn.OnClick = function()
         self:PlayEffect()
     end
 
-    local updateBtn = parent:AddButton("Update Spell")
+    local updateBtn = cell():AddButton("Update Spell")
     updateBtn.SameLine = true
     updateBtn.OnClick = function()
         local data = parseSpellStatsData(self.entry)
@@ -331,7 +337,7 @@ function SpellTab:RenderControlPanel(parent)
         NetChannel.CreateStat:SendToServer(data)
     end
 
-    local learnSpellBtn = parent:AddButton("Learn Spell")
+    local learnSpellBtn = cell():AddButton("Learn Spell")
     learnSpellBtn.OnClick = function()
         NetChannel.CallOsiris:SendToServer({
             Function = "AddSpell",
@@ -343,7 +349,7 @@ function SpellTab:RenderControlPanel(parent)
     end
     learnSpellBtn.SameLine = true
 
-    local unlearnSpellBtn = parent:AddButton("Unlearn Spell")
+    local unlearnSpellBtn = cell():AddButton("Unlearn Spell")
     unlearnSpellBtn.OnClick = function()
         NetChannel.CallOsiris:SendToServer({
             Function = "RemoveSpell",
@@ -354,6 +360,10 @@ function SpellTab:RenderControlPanel(parent)
         })
     end
     unlearnSpellBtn.SameLine = true
+
+    for _, btn in pairs({playBtn, updateBtn, learnSpellBtn, unlearnSpellBtn}) do
+        btn.Size = { -EPSILON, 0 }
+    end
 
     renderSpellEditor(parent, self.entry)
 end
@@ -412,13 +422,22 @@ end
 
 --- @param parent ExtuiTreeParent
 function StatusTab:RenderControlPanel(parent)
-    local playBtn = parent:AddButton("Apply Status")
+    local alignedTable = ImguiElements.AddAlignedTable(parent)
+    local durationInput = alignedTable:AddInputInt("Duration (turn)", self.entry.Duration or 10)
+    durationInput:Tooltip():AddText("Enter -1 for infinite duration.")
+    durationInput.OnChange = function (sel, value)
+        self.entry.Duration = value[1]
+    end
+
+    local tt = parent:AddTable("##ControlPanelTT", 2)
+    local row = tt:AddRow()
+
+    local playBtn = row:AddCell():AddButton("Apply Status")
     playBtn.OnClick = function()
         self:PlayEffect()
     end
 
-    local stopBtn = parent:AddButton("Stop Status")
-    stopBtn.SameLine = true
+    local stopBtn = row:AddCell():AddButton("Stop Status")
     stopBtn.OnClick = function()
         local entry = self.entry
         for caster, _ in pairs(self.Casters) do
@@ -431,12 +450,11 @@ function StatusTab:RenderControlPanel(parent)
         end
     end
 
-    local alignedTable = ImguiElements.AddAlignedTable(parent)
-    local durationInput = alignedTable:AddInputInt("Duration (turn)", self.entry.Duration or 10)
-    durationInput:Tooltip():AddText("Enter -1 for infinite duration.")
-    durationInput.OnChange = function (sel, value)
-        self.entry.Duration = value[1]
+    for _, btn in pairs({playBtn, stopBtn}) do
+        btn.Size = { -EPSILON, 0 }
     end
+
+    
 end
 
 function StatusTab:PlayEffect()

@@ -218,32 +218,39 @@ end
 
 --- @param parent ExtuiTreeParent
 function CustomEffectTab:RenderControlPanel(parent)
-    local leftGroup = parent:AddGroup("Controls##" .. self.uuid)
-    local rightGroup = parent:AddGroup("Loop Controls##" .. self.uuid)
-    rightGroup.SameLine = true
-    local playBtn = leftGroup:AddButton("Play Effect##" .. self.uuid)
+
+    local tt1 = parent:AddTable("##ControlPanelTT1", 2)
+    local ttr1 = tt1:AddRow()
+
+    local playBtn = ttr1:AddCell():AddButton("Play Effect##" .. self.uuid)
     playBtn.OnClick = function()
         self:PlayEffect()
     end
+    playBtn.Size = { -EPSILON, 0 }
 
     local function clearHandles()
         NetChannel.StopEffect:SendToServer({ Type = "Handles", Handles = self.loopHandles or {} })
         self.loopHandles = {}
     end
 
-    local stopAllBtn = leftGroup:AddButton("Stop All Effects##" .. self.uuid)
+    local stopAllBtn = ttr1:AddCell():AddButton("Stop All Effects##" .. self.uuid)
+    stopAllBtn.Size = { -EPSILON, 0 }
     stopAllBtn.OnClick = function()
         clearHandles()
     end
 
-    local loopIntervalInput = rightGroup:AddInputInt("Loop Interval (ms)", 6000)
-    loopIntervalInput.ItemWidth = 300 * SCALE_FACTOR
-    local loopTimer = nil
+    local tt2 = parent:AddTable("##ControlPanelTT2", 2)
+    local ttr2 = tt2:AddRow()
 
     local beginLabel = "Start Looping"
     local stopLabel = "Stop Looping"
 
-    local loopPlayBtn = rightGroup:AddButton(beginLabel)
+    local loopPlayBtn = ttr2:AddCell():AddButton(beginLabel)
+    loopPlayBtn.Size = { -EPSILON, 0 }
+
+    local loopIntervalInput = ttr2:AddCell():AddInputInt("Interval(ms)", 6000)
+    local loopTimer = nil
+
 
     local function stopLooping()
         Timer:Cancel(loopTimer)

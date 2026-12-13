@@ -549,18 +549,14 @@ and view the effect's composition in the Effects tab.
         Name = "Add effect to your custom effects",
         PivotOnMiddle = true,
         WrapPos = 120,
-        Description = [[Once you find an effect you want, you can add it to your custom effect in three ways:
+        Description = [[Once you find an effect you want, you can add it to your custom effect in two ways:
 
-[COLOR:LIGHTGREEN]1: Using the Browser[/COLOR]
-Open your custom effect's [COLOR:LIGHTBLUE]Effects[/COLOR] tab, then open the effect browser.
-Drag and drop any effect icon directly into your custom effect's composition. [FONT:Small](Note: Multi-effects will add all included effects at once.)[/FONT]
+[COLOR:LIGHTGREEN]1: Drag & Drop[/COLOR]
+Drag an effect entry from the source composition or from the browser
+and drop it into your custom effect's composition. [FONT:Small](Note: A highlight will appear when you can drop it)[/FONT]
 
-[COLOR:LIGHTGREEN]2: Drag & Drop[/COLOR]
-Open the [COLOR:LIGHTBLUE]Effects[/COLOR] tab for both source and custom effects.
-Drag an effect entry from the source composition and drop it into your custom effect's composition. [FONT:Small](Note: A highlight will appear when you can drop it)[/FONT]
-
-[COLOR:LIGHTGREEN]3: Copy Uuid[/COLOR]
-Copy the effect's UUID and paste it into the input box in your custom effect's composition.
+[COLOR:LIGHTGREEN]2: Click[/COLOR]
+Click on an effect from browser and then click the + button in the custom effect's composition to add it.
 
 If you want to remove the effect from your list, [COLOR:HIGHLIGHT]Right Click[/COLOR] on the effect and click the [COLOR:LIGHTBLUE]Remove Selected[/COLOR] button in the context menu.
 

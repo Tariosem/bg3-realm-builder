@@ -62,6 +62,7 @@ function SceneMenu:Render()
     local r2 = row:AddCell()
 
     local saveButton = l1:AddButton(GetLoca("Save"))
+    saveButton.Size = { -EPSILON, 0 }
     local presetNameInput = r1:AddInputText("")
     local tryLoadButton = r1:AddButton(GetLoca("Load"))
 

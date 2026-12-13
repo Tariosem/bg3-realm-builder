@@ -166,6 +166,13 @@ function EffectsMenu:RenderCustomEffects(parent)
                 if not selectedEntry then return end
                 selectedEntry.Hidden = true
                 selectedRow.Visible = false
+                local uuid = selectedEntry.Uuid
+                if self.focusTab and self.focusTab.entry and self.focusTab.entry.Uuid == uuid then
+                    ImguiHelpers.DestroyAllChildren(self.focusWin)
+                    self.focusTab = nil
+                end
+                self:ClearRef(uuid)
+                self.customEffects[uuid] = nil
             end,
         }
     }
@@ -271,7 +278,7 @@ function EffectsMenu:RenderCustomEffects(parent)
                 self:FocusTab(tab)
                 self.customEffectsTabs[newName] = tab
                 refreshCustomEffects()
-            end):Tooltip():AddText("Caution: [Effect] will disappear on party members\n if you enter photo mode, use [Status] or [Spell] instead."):SetColor("Text", {1, 0.5, 0.5, 1})
+            end):Tooltip():AddText("CAUTION: [Effect] will disappear on party members\n if you enter photo mode, use [Status] or [Spell] instead."):SetColor("Text", {1, 0.5, 0.5, 1})
 
             ctxMenu:AddItem("New Spell", function()
                 local uuid, entry = self:RegisterNewEntry(self:FindUniqueName(GetLoca("New Spell")))
@@ -328,7 +335,7 @@ function EffectsMenu:FocusTab(tab)
     if not tab then return end
     ImguiHelpers.DestroyAllChildren(self.focusWin)
     tab:Render(self.focusWin)
-    self.focusWin.Visible = true
+    self.focusTab = tab
 end
 
 local function leftPadNumber(num, length)

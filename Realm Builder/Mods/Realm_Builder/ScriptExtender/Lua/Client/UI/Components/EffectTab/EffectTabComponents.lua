@@ -91,13 +91,19 @@ function effectTabComponents:AddCasterTargetSelector(parent, obj)
     tab.ColumnDefs[2] = { WidthStretch = true }
     tab.BordersInnerV = true
 
-    local caution = rightCell:AddText("Selected Caster -> Target Pairs (Click to Remove)")
+    local caution = rightCell:AddText("Selected Caster -> Target Pairs")
+    caution.Font = "Tiny"
+    caution:SetColor("Text", {0.5, 0.5, 0.5, 1})
+    local caution = rightCell:AddText("(Click to Remove)")
     caution.Font = "Tiny"
     caution:SetColor("Text", {0.5, 0.5, 0.5, 1})
 
     local function updatePresentation()
         ImguiHelpers.DestroyAllChildren(rightCell)
-        local caution = rightCell:AddText("Selected Caster -> Target Pairs (Click to Remove)")
+        local caution = rightCell:AddText("Selected Caster -> Target Pairs")
+        caution.Font = "Tiny"
+        caution:SetColor("Text", {0.5, 0.5, 0.5, 1})
+        local caution = rightCell:AddText("(Click to Remove)")
         caution.Font = "Tiny"
         caution:SetColor("Text", {0.5, 0.5, 0.5, 1})
 
@@ -151,7 +157,7 @@ function effectTabComponents:AddCasterTargetSelector(parent, obj)
 
     end
 
-    local selectedCasterGroup = leftAligned:AddGroup("Selected Caster")
+    local selectedCasterGroup = leftAligned:AddGroup("Caster")
     local selectedCaster = nil
     local function updateSelectedCaster(guid)
         selectedCaster = guid

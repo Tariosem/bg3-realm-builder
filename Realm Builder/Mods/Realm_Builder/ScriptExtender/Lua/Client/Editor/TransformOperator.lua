@@ -214,6 +214,11 @@ function TransformOperator:ToStirng(delta)
     end
     table.sort(axes)
     local axisStr = table.concat(axes, "/")
+
+    if axisStr == "X/Y/Z" and mode ~= "Scale" then
+        axisStr = "View"
+    end
+
     local unit = keyToUnit[mode] or ""
     local numberStr = ""
 
