@@ -40,7 +40,6 @@ end
 --- @field primitives Draw3D.Primitive[]
 --- @field AddPrimitive fun(self:Draw3D, primitive:Draw3D.Primitive)
 --- @field RemovePrimitive fun(self:Draw3D, primitive:Draw3D.Primitive)
---- @field RemovePrimitivesByName fun(self:Draw3D, name:string)
 --- @field ClearPrimitives fun(self:Draw3D)
 --- @field UpdatePrimitives fun(self:Draw3D)
 --- @field Render fun(self:Draw3D)
@@ -92,14 +91,14 @@ setHandler(PrimitiveType.Quad, function (drawList, primitive)
         drawList:SetColor(primitive.Color)
     end
     if primitive.Thickness then
-        drawList:SetThickness(primitive.Thickness)
+        drawList:SetThickness(primitive.Thickness * SCALE_FACTOR)
     end
 
     drawList:Quad(screenVertices[1], screenVertices[2], screenVertices[3], screenVertices[4], primitive.Filled)
 
     if primitive.Outline then
         if primitive.OutlineThickness then
-            drawList:SetThickness(primitive.OutlineThickness)
+            drawList:SetThickness(primitive.OutlineThickness * SCALE_FACTOR)
         end
         if primitive.OutlineColor then
             drawList:SetColor(primitive.OutlineColor)
@@ -118,7 +117,7 @@ setHandler(PrimitiveType.Sphere, function (drawList, primitive)
         drawList:SetColor(primitive.Color)
     end
     if primitive.Thickness then
-        drawList:SetThickness(primitive.Thickness)
+        drawList:SetThickness(primitive.Thickness * SCALE_FACTOR)
     end
 
     drawList:Circle(screenVertices[1], primitive.screenRadius, nil, primitive.Filled)
@@ -160,12 +159,10 @@ function Draw3D:Unique()
     local toRemove = {}
 
     for i, primitive in ipairs(self.primitives) do
-        if primitive.Name then
-            if seen[primitive.Name] then
-                table.insert(toRemove, i)
-            else
-                seen[primitive.Name] = true
-            end
+        if seen[primitive] then
+            table.insert(toRemove, i)
+        else
+            seen[primitive] = true
         end
     end
 
@@ -178,12 +175,6 @@ end
 function Draw3D:AddPrimitive(primitive)
     self.primitives = self.primitives or {}
     table.insert(self.primitives, primitive)
-    if primitive.Thickness then
-        primitive.Thickness = primitive.Thickness * SCALE_FACTOR
-    end
-    if primitive.OutlineThickness then
-        primitive.OutlineThickness = primitive.OutlineThickness * SCALE_FACTOR
-    end
     self.dirty = true
     
     self:Unique()
@@ -193,29 +184,16 @@ end
 function Draw3D:RemovePrimitive(primitive)
     if not self.primitives then return end
 
+    local idx = nil
     for i, p in ipairs(self.primitives) do
         if p == primitive then
-            table.remove(self.primitives, i)
-            self.dirty = true
-            self:OnPrimitiveChanged()
-            return
-        end
-    end
-end
-
-function Draw3D:RemovePrimitivesByName(name)
-    if not self.primitives then return end
-
-    local removed = false
-    for i = #self.primitives, 1, -1 do
-        local p = self.primitives[i]
-        if p.Name and p.Name == name then
-            table.remove(self.primitives, i)
-            removed = true
+            idx = i
+            break
         end
     end
 
-    if removed then
+    if idx then
+        table.remove(self.primitives, idx)
         self.dirty = true
         self:OnPrimitiveChanged()
     end
@@ -368,6 +346,7 @@ function g_draw3D:OnPrimitiveChanged()
     else
         if drawTimer then
             Timer:Cancel(drawTimer)
+            self:Clear()
             drawTimer = nil
         end
     end

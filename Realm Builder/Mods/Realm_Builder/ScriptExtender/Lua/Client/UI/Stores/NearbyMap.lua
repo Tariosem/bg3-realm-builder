@@ -54,10 +54,14 @@ function NearbyMap.UpdateNearbyMap(pos, radius)
 
     for _, entry in pairs(entries) do
         local guid = entry.Guid
+        if EntityHelpers.IsGizmo(guid) then 
+            goto continue
+        end
         local displayName = RBGetName(guid)
         entry.DisplayName = displayName
         entry.Entity = nil
         table.insert(nearByEntries, entry)
+        ::continue::
     end
 end
 

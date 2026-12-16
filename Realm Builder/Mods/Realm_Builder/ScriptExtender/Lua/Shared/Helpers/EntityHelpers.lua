@@ -499,7 +499,10 @@ function EntityHelpers.IsGizmo(uuid)
     if RB_FlagHelpers.HasFlag(uuid, "IsGizmo") then
         return true
     else
-        return false
+        local ent = Ext.Entity.Get(uuid)
+        if not ent or not ent.Tag then return false end
+        local tags = ent.Tag.Tags
+        return table.find(tags, RB_GIZMO_TAG) ~= nil 
     end
 end
 

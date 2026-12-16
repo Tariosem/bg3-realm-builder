@@ -410,6 +410,7 @@ function EntityTab:RenderMonitorTab()
     debugBtn.OnClick = function()
         debugEntity(self.guid)
     end
+    debugBtn.Visible = false
 
     local attrs = {
         TemplateId = self.templateId,
@@ -449,6 +450,8 @@ function EntityTab:RenderMonitorTab()
     local positionTimer, rotationTimer, scaleTimer = self:RenderTransformMonitors(attrTable)
 
     self.monitorTimers = { positionTimer, rotationTimer, levelTimer, scaleTimer }
+
+    monitorTab:AddSeparatorText(GetLoca("Bind Utility"))
 
     local renderer = RB_GLOBALS.MainMenu.transformBar:CreateBindPopup(self.guid)
     renderer(monitorTab)

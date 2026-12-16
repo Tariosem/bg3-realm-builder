@@ -219,6 +219,7 @@ NetChannel.Visualize:SetRequestHandler(function(data, userID)
 
     for _, e in pairs(entityHandles) do
         RB_FlagHelpers.SetFlag(e, "IsGizmo")
+        Osi.SetTag(e, RB_GIZMO_TAG)
     end
 
     if duration > 0 then
@@ -315,6 +316,7 @@ NetChannel.ManageGizmo:SetRequestHandler(function(data, userID)
 
     local guid = Osi.CreateAt(GIZMO_ITEM[data.GizmoType], data.Position[1], data.Position[2], data.Position[3], 1, 0, "") --[[@as string]]
     Osi.SetVisible(guid, 0)
+    Osi.SetTag(guid, RB_GIZMO_TAG)
     RB_FlagHelpers.SetFlag(guid, "IsGizmo")
 
     Timer:Ticks(30, function(timerID)

@@ -16,6 +16,7 @@ RB_FLAG_FIELD = "RB_Flags"
 
 Ext.Vars.RegisterUserVariable(RB_FLAG_FIELD, {
     Client = true,
+    SyncToClient = true,
 })
 
 RB_FlagHelpers = {}

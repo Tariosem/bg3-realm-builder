@@ -9,6 +9,7 @@ local allNearbyComboRefs = {}
 --- @field Options NearbyEntry[]
 --- @field Selected GUIDSTRING
 --- @field ExcludeCamera boolean
+--- @field IncludeNone boolean
 --- @field cellRefs table<number, ExtuiTableCell>
 --- @field Ascending boolean
 --- @field HideImage boolean
@@ -58,6 +59,7 @@ end
 
 function NearbyCombo:__init(parent, dontRender)
     self.parent = parent
+    self.IncludeNone = false
     self.ExcludeCamera = false
 
     self.cellRefs = {}
@@ -143,6 +145,13 @@ function NearbyCombo:UpdateOptions()
         table.insert(opts, 1, {
             Guid = CAMERA_SYMBOL,
             DisplayName = GetLoca("Camera"),
+            Distance = 0,
+        })
+    end
+    if self.IncludeNone then
+        table.insert(opts, 1, {
+            Guid = GUID_NULL,
+            DisplayName = GetLoca("None"),
             Distance = 0,
         })
     end

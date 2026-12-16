@@ -1,5 +1,6 @@
 --- @class TransformToolbar
 --- @field parent ExtuiTabBar
+--- @field BindPopupRenderer table
 --- @field EventsToKeybinds table<string, SDLScanCode|string>
 --- @field new fun(): TransformToolbar
 TransformToolbar = _Class("TransformToolbar")
@@ -453,7 +454,9 @@ function TransformToolbar:RegisterKeyInputEvents()
         end
 
         for _, guid in ipairs(targets) do
+            if NearbyMap.GetRegisteredScenery(guid) then goto continue end
             self:CreateBindPopup(guid, true)
+            ::continue::
         end
     end)
 
@@ -899,81 +902,51 @@ function TransformToolbar:CreateBindPopup(guid, showImmediately)
 
     ---@param panel ExtuiTreeParent
     local function render(panel)
-        local tab = panel:AddTable("BindPopup", 2)
-        tab.ColumnDefs[1] = { WidthFixed = true }
-        tab.ColumnDefs[2] = { WidthStretch = true }
-        local row1 = tab:AddRow()
-        local left = row1:AddCell()
+        local aT = ImguiElements.AddAlignedTable(panel)
 
-        left:AddText("Bind To:")
+        local bintToLine = aT:AddNewLine("Bind To")
 
         local info = EntityStore:GetBindInfo(guid) or {}
         local curParent = info and info.BindParent or nil
-        local image = left:AddImage(RBGetIcon(curParent), IMAGESIZE.SMALL)
-        image.SameLine = true
 
-        local right = row1:AddCell()
-        local nearByCombo = NearbyCombo.new(right)
-        nearByCombo.HideImage = true
+        local nearByCombo = NearbyCombo.new(bintToLine)
+        local unbindBtn   = bintToLine:AddButton("Unbind")
         local excludeEntites = {
             [guid] = true,
         }
         nearByCombo.ExcludeEntries = excludeEntites
         nearByCombo:SetSelected(curParent)
         nearByCombo.OnChange = function(sel, selectedGuid, displayName)
-            if not selectedGuid or selectedGuid == "" then return end
+            if not selectedGuid or selectedGuid == "" or selectedGuid == GUID_NULL then
+                Commands.Unbind({ guid })
+                NearbyCombo:SetSelected(nil)
+                return
+            end
             Commands.Bind({ guid }, selectedGuid)
         end
-
-        local snapButton = right:AddButton("Snap To Parent")
-        snapButton.SameLine = true
-        snapButton.OnClick = function()
-            local proxy = MovableProxy.CreateByGuid(guid)
-            if not proxy then return end
-            Commands.SnapToParent({ proxy }, false, true)
-        end
-        snapButton.OnRightClick = function()
-            local proxy = MovableProxy.CreateByGuid(guid)
-            if not proxy then return end
-            Commands.SnapToParent({ proxy }, true, false)
-        end
-        snapButton:Tooltip():AddText("Left Click: Snap Position\nRight Click: Snap Rotation")
-
-
-        local unbindButton = panel:AddButton("Unbind")
-        unbindButton.OnClick = function()
+        unbindBtn.OnClick = function()
             Commands.Unbind({ guid })
-            nearByCombo.SelectedIndex = -1
-            image:Destroy()
-            image = left:AddImage(RBGetIcon(), IMAGESIZE.SMALL)
-            image.SameLine = true
+            nearByCombo:SetSelected(nil)
         end
+        unbindBtn.SameLine = true
+        unbindBtn.Size = { -EPSILON, 0 }
+
+        local attributeLine = aT:AddNewLine("Bind Attributes")
 
         local function addBindCheckbox(label, field)
             local checked = info[field]
-            local checkbox = panel:AddCheckbox(label, checked)
-            checkbox.OnChange = function(e)
-                local newValue = e.Checked
+            local radioBtn = attributeLine:AddRadioButton(label, checked == true)
+            --- @param e ExtuiRadioButton
+            radioBtn.OnClick = function(e)
+                local newValue = not radioBtn.Active
+                radioBtn.Active = newValue
                 local attr = { [field] = newValue }
                 NetChannel.Bind:SendToServer({ Type = "SetAttributes", Guid = { guid }, Attributes = attr })
                 info[field] = newValue
-                HistoryManager:PushCommand({
-                    Undo = function()
-                        local undoValue = not e.Checked
-                        NetChannel.Bind:SendToServer({ Type = "SetAttributes", Guid = { guid }, Attributes = { [field] = undoValue } })
-                        info[field] = undoValue
-                    end,
-                    Redo = function()
-                        NetChannel.Bind:SendToServer({ Type = "SetAttributes", Guid = { guid }, Attributes = attr })
-                        info[field] = newValue
-                    end,
-                    Description = "Set Bind " .. field,
-                })
             end
-            checkbox.SameLine = true
-            return checkbox
+            radioBtn.SameLine = true
+            return radioBtn
         end
-
 
         local lookAtCheck = addBindCheckbox("Keep Looking At", "KeepLookingAt")
         local followCheck = addBindCheckbox("Follow Parent", "FollowParent")
@@ -1000,14 +973,34 @@ function TransformToolbar:CreateBindPopup(guid, showImmediately)
             markerBtn.SameLine = true
         end
 
-        local addMarkerBtn = panel:AddButton("Add Marker")
+        local utilsLine = aT:AddNewLine("Utils")
+        local ttt = utilsLine:AddTable("##UtilsTable", 2)
+        local tt  = ttt:AddRow()
+        local snapButton = tt:AddCell():AddButton("Snap To Parent")
+        snapButton.OnClick = function()
+            local proxy = MovableProxy.CreateByGuid(guid)
+            if not proxy then return end
+            Commands.SnapToParent({ proxy }, false, true)
+        end
+        snapButton.OnRightClick = function()
+            local proxy = MovableProxy.CreateByGuid(guid)
+            if not proxy then return end
+            Commands.SnapToParent({ proxy }, true, false)
+        end
+        snapButton:Tooltip():AddText("Left Click: Snap Position\nRight Click: Snap Rotation")
+
+        local addMarkerBtn = tt:AddCell():AddButton("Add Marker")
         addMarkerBtn.OnClick = function()
             markerSelector:Open()
         end
 
+        for _, btn in pairs({snapButton, addMarkerBtn}) do
+            btn.Size = { -EPSILON, 0}
+        end
+
         local listener
         listener = EntityStore:SubscribeToBindChanges(guid, function(data)
-            local ok, err = pcall(function() return lookAtCheck.Checked, followCheck.Checked end)
+            local ok, err = pcall(function() return lookAtCheck.Active, followCheck.Active end)
             if not ok then
                 if listener then
                     listener:Unsubscribe()
@@ -1018,18 +1011,9 @@ function TransformToolbar:CreateBindPopup(guid, showImmediately)
             local d = data
             info = d
             curParent = d.BindParent
-            lookAtCheck.Checked = d.KeepLookingAt == true or false
-            followCheck.Checked = d.FollowParent == true or false
+            lookAtCheck.Active = d.KeepLookingAt == true or false
+            followCheck.Active = d.FollowParent == true or false
             nearByCombo:SetSelected(d.BindParent)
-            if d.BindParent then
-                image:Destroy()
-                image = left:AddImage(RBGetIcon(d.BindParent), IMAGESIZE.SMALL)
-                image.SameLine = true
-            else
-                image:Destroy()
-                image = left:AddImage(RBGetIcon(), IMAGESIZE.SMALL)
-                image.SameLine = true
-            end
         end)
 
         notif.OnDismiss = function()
