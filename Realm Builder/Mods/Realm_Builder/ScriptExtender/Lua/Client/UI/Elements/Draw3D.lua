@@ -165,6 +165,7 @@ function Draw3D:AddPrimitive(primitive)
         primitive.OutlineThickness = primitive.OutlineThickness * SCALE_FACTOR
     end
     self.dirty = true
+    self:OnPrimitiveChanged()
 end
 
 function Draw3D:RemovePrimitive(primitive)
@@ -174,6 +175,7 @@ function Draw3D:RemovePrimitive(primitive)
         if p == primitive then
             table.remove(self.primitives, i)
             self.dirty = true
+            self:OnPrimitiveChanged()
             return
         end
     end
@@ -193,12 +195,14 @@ function Draw3D:RemovePrimitivesByName(name)
 
     if removed then
         self.dirty = true
+        self:OnPrimitiveChanged()
     end
 end
 
 function Draw3D:ClearPrimitives()
     self.primitives = {}
     self.dirty = true
+    self:OnPrimitiveChanged()
 end
 
 --- approximate screen radius of a world-space sphere, assumes the sphere center is near the view axis
@@ -293,7 +297,6 @@ function Draw3D:Clear()
     end
 end
 
-
 function Draw3D:HasCameraChanged()
     local camera = RBGetCamera()
 
@@ -315,20 +318,35 @@ function Draw3D:HasCameraChanged()
     return false
 end
 
+function Draw3D:OnPrimitiveChanged()
+
+end
+
 function Draw3D:MarkDirty()
     self.dirty = true
 end
 
-RB_GLOBALS.Draw3D = Draw3D.new("GlobalDraw3D")
+local g_draw3D = Draw3D.new("GlobalDraw3D")
+
+RB_GLOBALS.Draw3D = g_draw3D
 
 RegisterConsoleCommand("rb_draw3d_inspect", function()
     _D(RB_GLOBALS.Draw3D.primitives)
 end, " Inspects the Draw3D primitives.")
 
-EventsSubscriber.RegisterOnSessionLoaded(function()
-    local timer = Ext.Events.Tick:Subscribe(function()
-        if RB_GLOBALS.Draw3D then
-            RB_GLOBALS.Draw3D:Render()
+local drawTimer = nil
+
+function g_draw3D:OnPrimitiveChanged()
+    if #self.primitives > 0 then
+        if not drawTimer then
+            drawTimer = Timer:EveryFrame(function()
+                self:Render()
+            end)
         end
-    end)
-end)
+    else
+        if drawTimer then
+            Timer:Cancel(drawTimer)
+            drawTimer = nil
+        end
+    end
+end

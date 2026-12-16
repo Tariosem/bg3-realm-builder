@@ -230,11 +230,20 @@ local function tryToReadEffectFromBrowser()
     return effectData
 end
 
+local hoverActiveColor = ColorUtils.HexToRGBA("FFFFBF3E")
+local hoverColor = ColorUtils.HexToRGBA("FB848484")
+
 --- @param parent ExtuiTreeParent
 --- @param handleDrop fun(droppedData: RB_EffectDragDropData)
 function effectTabComponents:AddEffectListAddBtn(parent, handleDrop)
     local addBtn = parent:AddImageButton("AddEffects", RB_ICONS.Plus_Square, IMAGESIZE.FRAME)
     
+    addBtn:SetColor("Button", { 0, 0, 0, 0 })
+    addBtn:SetColor("ButtonHovered", { 0, 0, 0, 0 })
+    addBtn:SetColor("ButtonActive", { 0, 0, 0, 0 })
+
+    
+
     addBtn:Tooltip():AddText(addBtnHint):SetColor("Text", {1, 1, 1, 1})
 
     addBtn.OnClick = function ()
@@ -250,13 +259,15 @@ function effectTabComponents:AddEffectListAddBtn(parent, handleDrop)
         handleDrop(droppedEffect)
     end
 
-    addBtn.OnHoverEnter = function ()
+    --- @param e ExtuiImageButton 
+    addBtn.OnHoverEnter = function (e)
        local tt = addBtn:Tooltip()
        ImguiHelpers.DestroyAllChildren(tt)
 
        local effectData = tryToReadEffectFromBrowser()
        if not effectData then
            tt:AddText(addBtnHint):SetColor("Text", {1, 1, 1, 1})
+           e.Tint = hoverColor
            return
        end
 
@@ -266,6 +277,11 @@ function effectTabComponents:AddEffectListAddBtn(parent, handleDrop)
        local t = tt:AddText(effectData.EffectName)
        t.SameLine = true
        t:SetColor("Text", {1, 1, 1, 1})
+       e.Tint = hoverActiveColor
+    end
+
+    addBtn.OnHoverLeave = function (e)
+        e.Tint = { 1, 1, 1, 1 }
     end
 end
 
@@ -278,8 +294,6 @@ end
 function effectTabComponents:AddEffectList(parent, label, effectList, contextRenderFunc, handleDrop)
     local rootTree = ImguiElements.AddTree(parent, label)
     rootTree:SetOpen(true)
-    
-    local effectManager = RB_GLOBALS.MultiEffectManager
 
     local expanded = {}
     local function refreshList()
@@ -348,7 +362,7 @@ end
 function effectTabComponents:AddBoneInput(parent, label, initValue)
     local group = parent:AddGroup(label)
     local input = group:AddInputText("##" .. label .. "_BoneInput", initValue or "")
-    input.Hint = "Enter Bone Name"
+    input.Hint = "Enter Bone Name like: lefthand,righthand"
 
     local confirm = group:AddButton("<")
     confirm.OnClick = function ()

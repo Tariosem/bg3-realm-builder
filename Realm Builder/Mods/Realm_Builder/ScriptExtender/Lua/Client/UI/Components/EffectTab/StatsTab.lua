@@ -87,6 +87,7 @@ function StatsTab:RenderEffectList(parent)
                 self:RenderEffectTypeList(hiddenEffectList, effectType)
             end
         end
+        hiddenEffectList.OnExpand = DO_NOTHING
     end
 end
 

@@ -4,6 +4,7 @@
 --- @field focus string -- currently focused tab guid
 --- @field hotKeySubs table<string, RBSubscription>
 --- @field hoveringKey string|nil
+--- @field hiddenTrees table<string, boolean>
 --- @field propTreeList TreeList
 --- @field CollectionContextMenu ExtuiPopup
 --- @field EntityContextMenu ExtuiPopup
@@ -42,6 +43,10 @@ function OutlinerMenu:__init(parent)
     })
 
     self.entityTabs = {}
+end
+
+function OutlinerMenu:IsCollectionVisible(key)
+    return self.hiddenTrees[key] ~= false
 end
 
 function OutlinerMenu:NewEntityAdded(guids)
@@ -148,6 +153,10 @@ function OutlinerMenu:RenderMenu()
     StyleHelpers.ApplyDangerSelectableStyle(self.bruteForceDeleteAllButton)
 
     ImguiElements.AddMenuButton(self.debugMenu, GetLoca("Reapply All Visual Changes"), VisualTabHelpers.ReapplyAll, self.isWindow)
+    ImguiElements.AddMenuButton(self.debugMenu, GetLoca("Rearrange tree list alphabetically"), function()
+        self.propTreeList:ClearOrderCache()
+        self:UpdateList()
+    end, self.isWindow)
 end
 
 local eyeSlashUV = RB_ICON_UV01[RB_ICONS.Eye_Slash]
@@ -160,8 +169,8 @@ local eyeVisibleHoverTint = {0.9,0.9,0.9,1}
 local eyeVisibleTint = {0.8,0.8,0.8,1}
 
 
-local function setupEyeHover(image, hidden)
-    if not hidden then
+local function setupEyeHover(image, visible)
+    if visible then
         image.OnHoverEnter = function()
             image.Tint = eyeVisibleHoverTint
         end
@@ -191,16 +200,9 @@ function OutlinerMenu:RenderTreeList()
     local treeList = self.propTreeList or TreeList.new(panel, "Outliner", tree)
     treeList.parent = panel
     self.propTreeList = treeList
-    self.hiddenRoots = self.hiddenRoots or {}
+    self.hiddenTrees = {}
     self.imageRefs = {}
     self.eyeImageRefs = {}
-
-    treeList.OnSelect = function(sel)
-    end
-
-    treeList.OnDragDrop = function(sel, from, target)
-        self:GroupLogic(from, target)
-    end
 
     self.UpdateEyeIcon = function (self, key)
         local propData = EntityStore:GetStoredData(key)
@@ -299,85 +301,91 @@ function OutlinerMenu:RenderTreeList()
         return selectable
     end
 
-    self.UpdateTreeEyeIcon = function (self, key)
+    self.UpdateTreeEyeIcon = function(self, key, isVisible)
+        self.hiddenTrees[key] = isVisible
         local eyeImage = self.eyeImageRefs[key]
         if not eyeImage then return end
-        eyeImage.Image = self.hiddenRoots[key] and eyeSlashUV or eyeUV
-        eyeImage.Tint = self.hiddenRoots[key] and {0.5,0.5,0.5,1} or {0.9,0.9,0.9,1}
-        setupEyeHover(eyeImage, self.hiddenRoots[key])
+        eyeImage.Image = isVisible and eyeUV or eyeSlashUV
+        setupEyeHover(eyeImage, not isVisible)
     end
     
-    self.TreeEyeOnClick = function (e, dontPush)
+    local function collectDescendants(tree, rootKey)
+        local leaves, collections = {}, { rootKey }
+        local stack = { rootKey }
+        while #stack > 0 do
+            local cur = table.remove(stack)
+            for childKey in pairs(tree:Find(cur) or {}) do
+                if tree:IsLeaf(childKey) then
+                    leaves[#leaves + 1] = childKey
+                else
+                    collections[#collections + 1] = childKey
+                    stack[#stack + 1] = childKey
+                end
+            end
+        end
+        return leaves, collections
+    end
+
+    self.TreeEyeOnClick = function(e, dontPush)
         local key = e.UserData and e.UserData.Key
         if not key then return end
 
-        local orginState = self.hiddenRoots[key] or false
-        --- @type GUIDSTRING[]
-        local toChange = {}
-        --- @type string[]
-        local toChangeCollections = { key }
-        local children = tree:CollectChildren(key)
-        for _, childKey in pairs(children) do
-            if not tree:IsLeaf(childKey) then -- for collection we update it to the same state
-                self.hiddenRoots[childKey] = not self.hiddenRoots[key]
-                self:UpdateTreeEyeIcon(childKey)
-                table.insert(toChangeCollections, childKey)
-                goto continue
+        local newVisible = not self:IsCollectionVisible(key)
+        local leaves, collections = collectDescendants(tree, key)
+
+        -- snapshot originals for a correct undo
+        local leafBefore, colBefore = {}, {}
+        for _, guid in ipairs(leaves) do
+            local p = EntityStore:GetStoredData(guid)
+            if p then leafBefore[guid] = p.Visible end
+        end
+        for _, c in ipairs(collections) do
+            colBefore[c] = self:IsCollectionVisible(c)
+        end
+
+        local function apply(leafState, colState)
+            local on, off = {}, {}
+            for guid in pairs(leafBefore) do
+                local v = leafState(guid)
+                local p = EntityStore:GetStoredData(guid)
+                if p then p.Visible = v end
+                table.insert(v and on or off, guid)
+                self:OuterUpdateEyeIcon(guid)
             end
-            local prop = EntityStore:GetStoredData(childKey)
-            if not prop then goto continue end
-
-            table.insert(toChange, childKey)
-            ::continue::
+            if #on  > 0 then NetChannel.SetAttributes:SendToServer({ Guid = on,  Attributes = { Visible = true  } }) end
+            if #off > 0 then NetChannel.SetAttributes:SendToServer({ Guid = off, Attributes = { Visible = false } }) end
+            for _, c in ipairs(collections) do
+                self:UpdateTreeEyeIcon(c, colState(c))
+            end
         end
 
-        local visibilityChangeRequest = {
-            Guid = toChange,
-            Attributes = {
-                Visible = not orginState
-            }
-        }
-        NetChannel.SetAttributes:SendToServer(visibilityChangeRequest)
+        local function redo() apply(function() return newVisible end, function() return newVisible end) end
+        local function undo() apply(function(g) return leafBefore[g] end, function(c) return colBefore[c] end) end
 
-        if self.hiddenRoots[key] then
-            self.hiddenRoots[key] = nil
-        else
-            self.hiddenRoots[key] = true
-        end
-
-        self:UpdateTreeEyeIcon(key)
+        redo()
         if dontPush then return end
 
         HistoryManager:PushCommand({
-            Redo = function()
-                for _, childKey in ipairs(toChangeCollections) do
-                    self.hiddenRoots[childKey] = orginState
-                    self:UpdateTreeEyeIcon(childKey)
-                end
-                visibilityChangeRequest.Attributes.Visible = not orginState
-                NetChannel.SetAttributes:SendToServer(visibilityChangeRequest)
-            end,
-            Undo = function()
-                for _, childKey in ipairs(toChangeCollections) do
-                    self.hiddenRoots[childKey] = not orginState
-                    self:UpdateTreeEyeIcon(childKey)
-                end
-                visibilityChangeRequest.Attributes.Visible = orginState
-                NetChannel.SetAttributes:SendToServer(visibilityChangeRequest)
-            end,
-            Description = "Toggle Collection Visibility"
+            Redo = redo,
+            Undo = undo,
+            Description = "Toggle Collection Visibility",
         })
     end
 
     treeList.RenderTree = function (sel, key, node, fixedCell)
         local nodeIcon = node:AddImageButton("NodeIcon##" .. key, RB_ICONS.Collection, IMAGESIZE.ROW) --[[@as ExtuiImageButton]]
         nodeIcon.SameLine = true
-        StyleHelpers.ApplyBorderlessImageButtonStyle(nodeIcon)
-        local treeSelectable = node:AddSelectable(key) --[[@as ExtuiSelectable]]
+        nodeIcon.UserData = {
+            Key = key
+        }
+        nodeIcon:SetColor("Button", RBUtils.ToVec4(0))
+
+        local displayName = EntityStore:GetDisplayName(key) or key
+        local treeSelectable = node:AddSelectable(displayName .. "##" .. key) --[[@as ExtuiSelectable]]
 
         nodeIcon.OnClick = function ()
             local tree = EntityStore.Tree
-            local guids = tree:CollectChildren(key)
+            local guids = tree:GetChildren(key)
 
             local proxies = {}
 
@@ -390,18 +398,18 @@ function OutlinerMenu:RenderTreeList()
         end
 
         self:SetupTree(treeSelectable, key, node)
-        local eyeIcon = self.hiddenRoots[key] and RB_ICONS.Eye_Slash or RB_ICONS.Eye
-        local eyeImage = fixedCell:AddImageButton("EyeButton##" .. key, eyeIcon, IMAGESIZE.ROW) --[[@as ExtuiImageButton]]
+        
+        local isVisible = self:IsCollectionVisible(key)
+        local eyeIcon = isVisible and RB_ICONS.Eye or RB_ICONS.Eye_Slash
+        local eyeImage = fixedCell:AddImageButton("EyeButton##" .. key, eyeIcon, IMAGESIZE.ROW)
         self.eyeImageRefs[key] = eyeImage
-        setupEyeHover(eyeImage, self.hiddenRoots[key])
+        setupEyeHover(eyeImage, not isVisible)
+
         eyeImage.OnClick = self.TreeEyeOnClick
         eyeImage.UserData = {
             Key = key,
         }
         return treeSelectable
-    end
-
-    treeList.OnRenderComplete = function ()
     end
 
     local function matchName(keywordIsEmpty, words, name)
@@ -413,40 +421,24 @@ function OutlinerMenu:RenderTreeList()
     end
 
     treeList.FilterFunc = function(sel, key, keywords)
-        local keywordsIsEmpty = keywords == nil or keywords == ""
-        local words = keywordsIsEmpty and {} or RBStringUtils.SplitBySpace(keywords)
-        local propData = EntityStore:GetStoredData(key)
-        if not propData then
-            return matchName(keywordsIsEmpty, words, key)
-        end
-
         if not self.FilteredCandiates or not self.FilteredCandiates[key] then
             return false
         end
 
-        return matchName(keywordsIsEmpty, words, propData.DisplayName or key)
+        local keywordsIsEmpty = keywords == nil or keywords == ""
+        local words = keywordsIsEmpty and {} or RBStringUtils.SplitBySpace(keywords)
+        local displayName = EntityStore:GetDisplayName(key)
+
+        return matchName(keywordsIsEmpty, words, displayName or key)
     end
 
-    treeList.UpdateSortCache = function (sel)
-        sel.SortCache = {
-            TypeOrder = {},
-            Key = {}
-        }
-        local c = sel.SortCache
-        for key, ent in pairs(EntityStore:GetAllStored()) do
-            local name = ent.DisplayName and ent.DisplayName or key
-            c.TypeOrder[key] = 1
-            c.Key[key] = name
-        end
-        for _,key in pairs(treeList.tree:GetAllTreeKeys()) do
-            c.TypeOrder[key] = 0
-            c.Key[key] = key
-        end
+    treeList.GetSortKey = function (sel, key)
+        return EntityStore:GetDisplayName(key) or key
     end
 
     treeList.OnRenameInput = function(sel, key, newName, selectable)
         local isEntity = EntityStore:GetStoredData(key)
-        local oriName = isEntity and (isEntity.DisplayName or key) or key
+        local oriName = EntityStore:GetDisplayName(key)
         if oriName == newName then return end
 
         if isEntity then
@@ -454,7 +446,7 @@ function OutlinerMenu:RenderTreeList()
             local actualName = EntityStore:RegisterDisplayName(newName, key, originalDisplayName)
             selectable.Label = actualName
         else
-            tree:Rename(key, newName)
+            EntityStore:RenameCollection(key, newName)
         end
         self:UpdateList()
     end
@@ -506,60 +498,6 @@ function OutlinerMenu:SetupTree(sel)
     sel.OnRightClick = self.TreeOnRightClick
 end
 
-function OutlinerMenu:GroupLogic(from, target)
-    if not from or not target or from == target then
-        return
-    end
-
-    local tree = EntityStore.Tree
-
-    local isFromTree = not tree:IsLeaf(from)
-    local isTargetTree = not tree:IsLeaf(target)
-    local selectedItems = self.propTreeList:GetSelectedItems()
-
-    local toReparent = {}
-    local selected = {}
-    for key, _ in pairs(selectedItems) do
-        table.insert(selected, key)
-    end
-    local lca = tree:FindLCA(selected)
-
-    for key,_ in pairs(tree:Find(lca) or {}) do
-        if selectedItems[key] then
-            toReparent[key] = true
-        end
-    end
-
-    for key,_ in pairs(selectedItems) do
-        if toReparent[key] == nil and not selectedItems[tree:GetParentKey(key)] then
-            toReparent[key] = true
-        end
-    end
-
-    local groupReparent = function(tar)
-        for key,_ in pairs(toReparent) do
-            tree:Reparent(key, tar)
-        end
-    end
-
-    if isTargetTree then
-        groupReparent(target)
-    elseif not isTargetTree then
-        local parent = tree:GetParentKey(target)
-        if parent then
-            groupReparent(parent)
-        else
-            groupReparent(nil)
-        end
-    else
-        
-    end
-
-    self.propTreeList:ClearSelection()
-    self.selectedGuids = {}
-    self:UpdateList()
-end
-
 function OutlinerMenu:DecideSelectedKeys()
     local selected = {}
     for key, a in pairs(self.propTreeList:GetSelectedItems()) do
@@ -581,49 +519,43 @@ function OutlinerMenu:CommonContext()
         local selected = self:DecideSelectedKeys()
 
         local tree = EntityStore.Tree
-        local lca = tree:FindLCA(selected)
-        if not lca then lca = TreeTable.GetRootKey() end
+        local shallowestParent = tree.GetRootKey()
 
-
-        local baseName = GetLoca("New Collection")
-        local name = baseName
-        local cnt = 1
-        while tree:Find(name) do
-            cnt = cnt + 1
-            name = baseName .. " ( " .. cnt .. " )"
+        local shallowest = math.huge
+        for _, key in pairs(selected) do
+            local parentKey = tree:GetParentKey(key)
+            local depth = tree:GetDepth(parentKey)
+            if depth and depth < shallowest then
+                shallowest = depth
+                shallowestParent = parentKey
+            end
         end
-        local newTree = tree:AddTree(name, lca)
+        
+        local baseName = GetLoca("New Collection")
+        local finalName, groupId = EntityStore:CreateCollection(baseName, shallowestParent)
 
-        if not newTree then
-            Warning("Failed to create new collection tree. Name: " .. name)
+        if not finalName then
+            Warning("Failed to create new collection tree. Name: " .. baseName)
             return
         end
 
         for _, key in pairs(selected) do
-            tree:Reparent(key, name)
+            tree:Reparent(key, groupId)
         end
-        self.propTreeList:ClearSelection()
+        local treeList = self.propTreeList
+        treeList:ClearSelection()
         self:UpdateList(function()
-            self.propTreeList:SetupRenameInput(name, name)
+            treeList:SetupRenameInput(groupId, finalName)
         end)
     end
 
     local function paste()
         if not(self.clipboard and #self.clipboard > 0) then return end
 
-        local path = nil
         local hovering = self.propTreeList.hoveringKey
-        if hovering then
-            if EntityStore.Tree:IsLeaf(hovering) then
-                path = EntityStore.Tree:GetParentKey(hovering)
-                path = EntityStore.Tree:GetPath(path)
-            else
-                path = EntityStore.Tree:GetPath(hovering)
-            end
-        end
         
         if not self.isCropMode then
-            Commands.DuplicateCommand(self.clipboard, path)
+            Commands.DuplicateCommand(self.clipboard)
         else
             local toReparent = {}
             for _,key in pairs(self.clipboard) do
@@ -638,7 +570,6 @@ function OutlinerMenu:CommonContext()
             self.isCropMode = false
             self.propTreeList:ClearSelection()
             self:UpdateList()
-
         end
     end
 
@@ -649,7 +580,7 @@ function OutlinerMenu:CommonContext()
         for _, key in pairs(selected) do
             local prop = EntityStore:GetStoredData(key)
             if not prop then
-                orginStates[key] = self.hiddenRoots[key]
+                orginStates[key] = self:IsCollectionVisible(key)
             else
                 orginStates[key] = prop.Visible
             end
@@ -664,8 +595,8 @@ function OutlinerMenu:CommonContext()
                 end
                 if not prop then -- collection, simple toggle UI
                     if self.eyeImageRefs[key] then
-                        self.hiddenRoots[key] = state
-                        self:UpdateTreeEyeIcon(key)
+                        self.hiddenTrees[key] = state
+                        self:UpdateTreeEyeIcon(key, state)
                     end
                     goto continue
                 end
@@ -752,7 +683,7 @@ function OutlinerMenu:CommonContext()
         end
 
         for _, colKey in ipairs(collectionsToRemove) do
-            tree:Remove(colKey)
+            EntityStore:DestoryCollection(colKey)
         end
 
         self.propTreeList:ClearSelection()
@@ -762,6 +693,15 @@ function OutlinerMenu:CommonContext()
 
     local function selectAll()
         self.propTreeList:SelectAll()
+    end
+
+    local function rename()
+        local target = self:DecideSelectedKeys()
+        if #target == 0 then return end
+
+        local treeList = self.propTreeList
+        local key = target[1]
+        treeList:SetupRenameInput(key, treeList.keyToSelectable[key].Label)
     end
 
     self.commonContextItems = {
@@ -809,6 +749,10 @@ function OutlinerMenu:CommonContext()
                 Modifiers = {"CTRL"}
             }
         },
+        {
+            Label = GetLoca("Rename"),
+            OnClick = rename,
+        }
     }
 
     return self.commonContextItems
@@ -863,7 +807,7 @@ function OutlinerMenu:SetupSelectablePopup()
         local selected = self.propTreeList:GetSelectedItems()
         for guid,_ in pairs(selected) do
             table.insert(self.clipboard, guid)
-            self.propTreeList.itemRefs[guid]:SetStyle("Alpha", 0.5)
+            self.propTreeList.keyToSelectable[guid]:SetStyle("Alpha", 0.5)
         end
         self.isCropMode = true
     end
@@ -1015,12 +959,13 @@ function OutlinerMenu:SetupCollectionSelectablePopup(sel)
         pivtoTransform.Translate = pivtoTransform.Translate / #childArr
         for i, guid in ipairs(childArr) do
             local childPos, childRot, childScale = childWorldTransforms[i].Translate, childWorldTransforms[i].RotationQuat, childWorldTransforms[i].Scale
-            local relativeTransform = MathUtils.SaveLocalRelativeTransform(pivtoTransform, childPos, childRot, childScale)
+            local relativeTransform = MathUtils.WorldToParentSpace(pivtoTransform, { Translate = childPos, RotationQuat = childRot, Scale = childScale })
             childRelativeTransforms[i] = relativeTransform
         end
 
         local generated = RBUtils.Uuid_v4()
-        local internalName = RBUtils.ValidateFolderName(treeKey)
+        local displayName = EntityStore:GetDisplayName(treeKey) or treeKey
+        local internalName = RBUtils.ValidateFolderName(displayName)
 
         local xmlNode = LSXHelpers.BuildPrefabTemplate(generated, internalName, childTemplateArr, childRelativeTransforms)
 
@@ -1053,6 +998,7 @@ function OutlinerMenu:SetupCollectionSelectablePopup(sel)
                 if not self.selectedTree or #self.selectedTree == 0 then return end
 
                 local treeKey = self.selectedTree[1]
+                local treeName = EntityStore:GetDisplayName(treeKey) or treeKey
                 local childs = {}
                 local childArr = {}
                 local node = tree:Find(treeKey)
@@ -1061,7 +1007,7 @@ function OutlinerMenu:SetupCollectionSelectablePopup(sel)
                     table.insert(childArr, guid)
                 end
 
-                RB_GLOBALS.SceneMenu:SavePreset(treeKey, false, childArr)
+                RB_GLOBALS.SceneMenu:SavePreset(treeName, false, childArr, treeKey)
             end,
         },
         {
@@ -1200,6 +1146,7 @@ function OutlinerMenu:Collapse()
     end
 
     if self.isWindow and self.panel then
+        --- @diagnostic disable-next-line
         WindowManager.DeleteWindow(self.panel)
         self.panel = nil
         self.isVisible = false

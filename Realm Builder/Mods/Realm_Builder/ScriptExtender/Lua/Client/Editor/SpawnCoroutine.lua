@@ -40,7 +40,6 @@ local function spawnPrefab(prefabObj, entInfo)
     local spawned = {}
 
     local reqId = getSpawnId()
-    local cnt = 1
     local folderName = prefabObj.Name
 
     local function pushCommand()
@@ -66,11 +65,6 @@ local function spawnPrefab(prefabObj, entInfo)
         end
     end)
 
-    while EntityStore.Tree:Find(folderName) do
-        folderName = prefabObj.Name .. "_" .. tostring(cnt)
-        cnt = cnt + 1
-    end
-    local entPath = { folderName }
     for i, child in pairs(prefabObj.Children or {}) do
         local childTemplateId = child
         local childTemplateObj = Ext.Template.GetTemplate(childTemplateId)
@@ -81,21 +75,19 @@ local function spawnPrefab(prefabObj, entInfo)
         end
         local childEntInfo = {}
 
-        childEntInfo.Position = prefabObj.ChildrenTransforms[i].Translate or { 0, 0, 0 }
-        childEntInfo.Rotation = prefabObj.ChildrenTransforms[i].RotationQuat or { 0, 0, 0, 1 }
 
         -- Calculate relative position/rotation
-        local pos, rot = MathUtils.GetLocalRelativeTransform(pivotTransform, childEntInfo.Position, childEntInfo.Rotation)
-        if not pos or not rot then
+        local childTransform = MathUtils.ParentToWorldSpace(pivotTransform, prefabObj.ChildrenTransforms[i])
+        if not childTransform then
             Warning("[spawnPrefab] Failed to calculate relative transform for prefab child.")
-            pos = pivotTransform.Translate
-            rot = pivotTransform.RotationQuat
+            childTransform = {
+                Translate = pivotTransform.Translate,
+                RotationQuat = pivotTransform.RotationQuat,
+                Scale = { 1, 1, 1 }
+            }
         end
-        childEntInfo.Position = pos
-        childEntInfo.Rotation = rot
-        childEntInfo.Scale = prefabObj.ChildrenTransforms[i].Scale
-        childEntInfo.Path = entPath
-
+        childEntInfo.Transform = childTransform
+        childEntInfo.Parent = folderName
 
         NetChannel.Spawn:SendToServer({
             TemplateId = childTemplateNameId,
@@ -151,8 +143,7 @@ function Commands.SpawnCommand(template, entInfo)
 end
 
 --- @param targets GUIDSTRING[]
---- @param path string[]?
-function Commands.DuplicateCommand(targets, path)
+function Commands.DuplicateCommand(targets)
     if #targets == 0 then return end
     local oriTransforms = {}
     for _, guid in pairs(targets) do
@@ -171,9 +162,7 @@ function Commands.DuplicateCommand(targets, path)
             templateMap[guid] = stored.TemplateId
             originStats[guid] = RBUtils.DeepCopy(stored)
             originStats[guid].DisplayName = nil
-            if path then
-                originStats[guid].Path = path
-            end
+            originStats[guid].Parent = stored.Parent
         else
             table.insert(toGet, guid)
         end
@@ -219,7 +208,7 @@ function Commands.DuplicateCommand(targets, path)
 
         Timer:Ticks(30, function()
             RB_GLOBALS.TransformEditor:Select(proxies)
-            RB_GLOBALS.TransformEditor.Gizmo:StartDragging()
+            RB_GLOBALS.TransformEditor.Gizmo:BeginDrag(nil, "Translate", {X = true, Y = true, Z = true})
         end)
     end
 
@@ -239,7 +228,7 @@ function Commands.DuplicateCommand(targets, path)
             local transform = oriTransforms[guid]
 
             local entData = originStats[guid] or {}
-            entData.Path = path
+            entData.Parent = originStats[guid] and originStats[guid].Parent or nil
             entData.Position = transform.Translate
             entData.Rotation = transform.RotationQuat
             NetChannel.Spawn:SendToServer({
@@ -252,14 +241,47 @@ function Commands.DuplicateCommand(targets, path)
 end
 
 --- @param data RB_SceneData
+local function rebuildCollectionTree(data)
+    local uuid = RBUtils.Uuid_v4
+    local rootKey = uuid()
+    local newCollectionNames = {}
+    local oldToNew = {}
+
+    for collectionId, collectionName in pairs(data.Collections or {}) do
+        local newId = uuid()
+        oldToNew[collectionId] = newId
+        newCollectionNames[newId] = collectionName
+    end
+
+    data.Collections = newCollectionNames
+    
+    for _, spawned in pairs(data.Spawned or {}) do
+        local p = spawned.Parent
+        if not p or p == data.RootCollection or p == "" then
+            spawned.Parent = rootKey
+        elseif oldToNew[p] then
+            spawned.Parent = oldToNew[p]
+        else
+            spawned.Parent = rootKey  -- unknown parent, never leave a dangling id
+        end
+    end
+
+    local oldTree = TreeTable.FromTableStatic(data.Tree)
+
+    for old, new in pairs(oldToNew) do
+        oldTree:Rename(old, new)
+    end
+
+    data.RootKey = rootKey
+    data.Tree = oldTree:ToTable()
+end
+
+--- the passed data is a copy of the original scene data, so we can modify it without affecting the original
+--- @param data RB_SceneData
 function Commands.SpawnPreset(data)
     local spawnedGuids = {}
     local toSpawnCnt = RBTableUtils.CountMap(data.Spawned)
-    local pivotTransform = {
-        Translate = Vec3.new(data.Position),
-        RotationQuat = Quat.new(data.Rotation),
-        Scale = Vec3.new(1, 1, 1)
-    }
+    local pivotTransform = data.Transform
 
     local function pushCommand()
         HistoryManager:PushCommand({
@@ -272,6 +294,7 @@ function Commands.SpawnPreset(data)
             Description = "Spawn Preset"
         })
     end
+    
     local reqId = getSpawnId()
     setSpawnIdCallback(reqId, function(data)
         table.insert(spawnedGuids, data.Guid)
@@ -284,21 +307,17 @@ function Commands.SpawnPreset(data)
         end
     end)
 
-    local function spawnNode(entData, savedGuid)
-        local pos, rot = entData.Position, entData.Rotation or Quat.Identity()
+    local parentToWorld = MathUtils.ParentToWorldSpace
+    local function spawnNode(entData)
+        local localTransform = entData.Transform or {
+            Translate = entData.Position or { 0, 0, 0 },
+            RotationQuat = entData.Rotation or { 0, 0, 0, 1 },
+            Scale = entData.Scale or { 1, 1, 1 }
+        }
         if data.PresetType == "Relative" then
-            --- @diagnostic disable-next-line
-            pos, rot = MathUtils.GetLocalRelativeTransform(pivotTransform, pos, rot)
-            if not pos or not rot then
-                Warning("[SpawnPreset] Failed to calculate relative transform.")
-                return
-            end
-            entData.Position = pos
-            entData.Rotation = rot
-        end
-        if not pos or not rot then
-            Warning("[SpawnPreset] Entity data missing position or rotation.")
-            return
+            entData.Transform = parentToWorld(pivotTransform, localTransform)
+        else
+            entData.Transform = localTransform
         end
 
         if not entData.Group then
@@ -313,8 +332,26 @@ function Commands.SpawnPreset(data)
         })
     end
 
-    for savedGuid, entData in pairs(data.Spawned) do
-        spawnNode(entData, savedGuid)
+    local spawnedList = {}
+    for savedGuid, entData in pairs(data.Spawned or {}) do
+        table.insert(spawnedList, entData)
+    end
+
+    --- dirty hack to rebuild the collection tree
+    local firstData = spawnedList[1]
+    if firstData then
+        rebuildCollectionTree(data)
+        firstData.RootKey = data.RootKey
+        firstData.Root = data.Name
+        firstData.Tree = data.Tree
+        firstData.Collections = data.Collections
+    end
+
+    Debug("Spawning preset: " .. data.Name)
+    RainbowDumpTable(spawnedList)
+
+    for _, entData in pairs(spawnedList) do
+        spawnNode(entData)
     end
 end
 

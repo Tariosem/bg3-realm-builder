@@ -178,7 +178,9 @@ function PlacementPreview:BeginPlacementPreview(entry, entryDisplayName)
     end)
 
     self.StopPreview = function()
-        toggleMovable()
+        if recoverEnt then
+            pcall(toggleMovable)
+        end
         if previewObject then
             NetChannel.Delete:SendToServer({ Guid = previewObject })
             previewObject = nil

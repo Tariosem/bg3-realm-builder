@@ -25,6 +25,8 @@
 --- @field IsAncestor fun(self:TreeTable, ancestorKey:any, descendantKey:any):boolean
 --- @field GetParent fun(self:TreeTable, key:any):any|nil
 --- @field GetParentKey fun(self:TreeTable, key:any):any|nil
+--- @field GetChildren fun(self:TreeTable, key:any):any[] -- get all children keys under this parent
+--- @field GetDirectChildren fun(self:TreeTable, key:any):any[] -- get all children that is directly under this parent
 --- @field BuildAncestorCache fun(self:TreeTable)
 --- @field GetAllKeys fun(self:TreeTable):any[]
 --- @field _LCA fun(self:TreeTable, key1:any, key2:any):any|nil
@@ -338,7 +340,7 @@ end
 
 --- @param key any
 --- @return any[]
-function TreeTable:CollectChildren(key)
+function TreeTable:GetChildren(key)
     local node = self._nodeRefs[key]
     if not node then
         --Debug("Key '" .. tostring(key) .. "' not found.")
@@ -357,6 +359,25 @@ function TreeTable:CollectChildren(key)
         end
     end
     
+    return children
+end
+
+--- @param key any
+--- @return any[]
+function TreeTable:GetDirectChildren(key)
+    local node = self._nodeRefs[key]
+    if not node then
+        --Debug("Key '" .. tostring(key) .. "' not found.")
+        return {}
+    end
+
+    local children = {}
+    for childKey, _ in pairs(node) do
+        if self._nodeRefs[childKey] then
+            table.insert(children, childKey)
+        end
+    end
+
     return children
 end
 

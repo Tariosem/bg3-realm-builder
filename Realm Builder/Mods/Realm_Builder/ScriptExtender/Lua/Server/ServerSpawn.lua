@@ -65,8 +65,9 @@ end
 local function spawnHandler(data)
     local template = data.TemplateId
     local entInfo = data.EntInfo or {}
-    local position = entInfo.Position
-    local rotation = entInfo.Rotation
+    local position = entInfo.Transform and entInfo.Transform.Translate or entInfo.Position
+    local rotation = entInfo.Transform and entInfo.Transform.RotationQuat or entInfo.Rotation
+    local scale    = entInfo.Transform and entInfo.Transform.Scale or entInfo.Scale
     if not position or #position ~= 3 then
         position = { 0, 0, 0 }
     end
@@ -82,8 +83,8 @@ local function spawnHandler(data)
             return { Guid = nil, TemplateId = template }
         end
 
-        if entInfo.Scale then
-            NetChannel.SetVisualTransform:Broadcast({ Guid = previewItem, Transforms = { [previewItem] = { Scale = entInfo.Scale } } })
+        if scale then
+            NetChannel.SetVisualTransform:Broadcast({ Guid = previewItem, Transforms = { [previewItem] = { Scale = scale } } })
         end
         return { Guid = previewItem, TemplateId = template }
     end
@@ -102,8 +103,8 @@ local function spawnHandler(data)
     entInfo.TemplateId = template
     entInfo.TemplateType = templateType or "Unknown"
 
-    if entInfo.Scale then
-        NetChannel.SetVisualTransform:Broadcast({ Guid = newGuid, Transforms = { [newGuid] = { Scale = entInfo.Scale } } })
+    if scale then
+        NetChannel.SetVisualTransform:Broadcast({ Guid = newGuid, Transforms = { [newGuid] = { Scale = scale } } })
     end
 
     if entInfo.VisualPreset then

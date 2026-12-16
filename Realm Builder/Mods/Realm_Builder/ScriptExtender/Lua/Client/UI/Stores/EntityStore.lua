@@ -6,6 +6,56 @@ local DisplayNameToGuid = {}
 local sceneryMap = {}
 local cachedToRestore = {}
 
+local function unpadName(name)
+    if string.find(name, "_%d%d%d$") then
+        name = string.gsub(name, "_%d%d%d$", "")
+    end
+
+    return name
+end
+
+--- @param displayName string
+--- @param guid string
+local function findUniqueName(displayName, guid)
+
+    local unpadpedName = unpadName(displayName)
+    local returnName = unpadpedName
+
+    local cnt = 1
+    while DisplayNameToGuid[returnName] and DisplayNameToGuid[returnName] ~= guid do
+        cnt = cnt + 1
+        local suf = RBStringUtils.PadNumber(cnt, 3)
+        returnName = unpadpedName .. "_" .. suf
+    end
+
+    return returnName
+end
+
+local function addName(displayName, guid)
+    if DisplayNameToGuid[displayName] then
+        local existingGuid = DisplayNameToGuid[displayName]
+        if existingGuid ~= guid then
+            local newName = findUniqueName(displayName, guid)
+            DisplayNameToGuid[newName] = guid
+            GuidToDisplayName[guid] = newName
+            return newName
+        end
+    else
+        DisplayNameToGuid[displayName] = guid
+        GuidToDisplayName[guid] = displayName
+    end
+    return displayName
+end
+
+local function removeName(displayName)
+    if DisplayNameToGuid[displayName] then
+        local guid = DisplayNameToGuid[displayName]
+        DisplayNameToGuid[displayName] = nil
+        GuidToDisplayName[guid] = nil
+    end
+end
+
+
 --- @class FilterEditInfo
 --- @field RemovedTags string[]
 
@@ -66,7 +116,7 @@ end
 --- @field Movable boolean
 --- @field CanBeLooted boolean
 --- @field LevelName string
---- @field Path string[]?
+--- @field Parent string? -- collection parent
 --- @field Position Vec3?
 --- @field Rotation Quat?
 --- @field Scale Vec3?
@@ -78,12 +128,22 @@ end
 --- @field OverrideVisualParameters RB_ParameterSet?
 --- @field WanderConfig WanderConfig? -- character only
 --- @field VisualObjectMaterialOverride RB_ObjectEdit? -- item only
+--- for preset to create a collection tree
+--- @field Root string? -- root group name
+--- @field Tree treeNode? -- tree structure of the collection
+--- @field Collections table<string, string>? -- name of the collection
 
 --- @class EntityStore
 --- @field AddEntity fun(self:EntityStore, guid:string, data:EntityData|EntityData)
 --- @field RemoveEntity fun(self:EntityStore, guid:string)
 --- @field SetEntity fun(self:EntityStore, guid:string, data:EntityData)
 --- @field GetEntity fun(self:EntityStore, guid:string):EntityHandle?
+--- collection
+--- @field CreateCollection fun(self:EntityStore, colName:string, parentKey:string?):string?, string?
+--- @field RegisterCollection fun(self:EntityStore, colId:string, colName:string, parentKey:string?):string?, string?
+--- @field DestroyCollection fun(self:EntityStore, colId:string)
+--- @field RenameCollection fun(self:EntityStore, colId:string, newName:string):string?
+--- export
 --- @field GetStoredData fun(self:EntityStore, guid:string):EntityData|nil
 --- @field GetStoredDatas fun(self:EntityStore, guids:string[]):table<string, EntityData>
 --- @field GetExportCopy fun(self:EntityStore, guids:GUIDSTRING[]):table<GUIDSTRING, EntityData>
@@ -218,6 +278,11 @@ end
 ---@param guid string
 ---@param data EntityData
 function EntityStore:AddEntity(guid, data)
+    --- currently rebuild the preset's collection tree from here
+    if data.RootKey and data.Root and data.Tree and data.Collections then
+        self:CreateCollecitonTree(data.RootKey, data.Root, data.Tree, data.Collections)
+    end
+    
     if cachedToRestore[guid] then
         data = cachedToRestore[guid]
         cachedToRestore[guid] = nil
@@ -238,12 +303,26 @@ function EntityStore:AddEntity(guid, data)
 
     self:RegisterDisplayName(data.DisplayName or RBGetDisplayNameForTemplateId(data.TemplateId), guid)
         
-    if not self.Tree:Find(guid) then
-        if data.Path and #data.Path > 0 and self.Tree:AddPath(data.Path) then
-            self.Tree:AddLeaf(guid, "end", data.Path[#data.Path])
-        else
-            self.Tree:AddLeaf(guid, "end")
+    if data.Parent then
+        local parentKey = data.Parent
+        if not self.Tree:Find(parentKey) then
+            if parentKey and cachedToRestore[parentKey] then
+                self:RegisterCollection(parentKey, cachedToRestore[parentKey])
+                cachedToRestore[parentKey] = nil
+            elseif DisplayNameToGuid[parentKey] and (not self.Tree:IsLeaf(DisplayNameToGuid[parentKey])) then
+                parentKey = DisplayNameToGuid[parentKey]
+            else
+                _, parentKey = self:CreateCollection(data.Parent)
+            end
         end
+
+        if not parentKey then
+            Warning("Failed to add entity " .. guid .. " to tree because parent group is invalid: " .. tostring(data.Parent))
+        else
+            self.Tree:AddLeaf(guid, {}, parentKey)
+        end
+    else
+        self.Tree:AddLeaf(guid, {})
     end
 
     self:BuildFilterCacheForGuid(guid)
@@ -296,6 +375,7 @@ function EntityStore:GetStoredData(guid)
         return nil
     end
 
+    local rootKey = self.Tree.GetRootKey()
     local entity = Ext.Entity.Get(guid) --[[@as EntityHandle]]
     local data = EntityDatas[guid]
     if entity then
@@ -306,7 +386,9 @@ function EntityStore:GetStoredData(guid)
         data.CanBeLooted = entity.CanBeLooted and true or false
         data.Position = { RBGetPosition(guid) }
         data.Rotation = { RBGetRotation(guid) }
-        data.Path = self.Tree:GetPath(guid, true, true)
+        data.Scale = { RBGetScale(guid) }
+        local parentKey = self.Tree:GetParentKey(guid)
+        data.Parent = parentKey == rootKey and nil or parentKey
         
         if EntityHelpers.IsCharacter(guid) then
             data.Gravity = nil
@@ -343,7 +425,7 @@ function EntityStore:GetStoredDatas(guids)
     local results = {}
     for _, guid in pairs(guids) do
         if EntityDatas[guid] then
-            results[guid] = RBUtils.DeepCopy(EntityDatas[guid])
+            results[guid] = self:GetStoredData(guid)
         end
     end
     return results
@@ -373,23 +455,9 @@ function EntityStore:RegisterDisplayName(displayName, guid, discardName)
         displayName = displayName .. " (Prop)"
     end
 
-    local returnName = displayName
+    local returnName = addName(displayName, guid)
 
-    local cnt = 1
-    while DisplayNameToGuid[returnName] do
-        cnt = cnt + 1
-        local suf = RBStringUtils.PadNumber(cnt, 3)
-        returnName = displayName .. "_" .. suf
-    end
-
-    if guid then
-        GuidToDisplayName[guid] = returnName
-        DisplayNameToGuid[returnName] = guid
-        EntityDatas[guid].DisplayName = returnName
-    else
-        Warning("[Realm Builder] RegisterDisplayName called without guid for name: " .. returnName)
-        return
-    end
+    EntityDatas[guid].DisplayName = returnName
 
     return returnName
 end
@@ -399,11 +467,7 @@ function EntityStore:RemoveDisplayName(displayName)
         return
     end
 
-    if DisplayNameToGuid[displayName] then
-        local guid = DisplayNameToGuid[displayName]
-        DisplayNameToGuid[displayName] = nil
-        GuidToDisplayName[guid] = nil
-    end
+    removeName(displayName)
 end
 
 function EntityStore:GetAllDisplayNames()
@@ -418,11 +482,8 @@ end
 
 --- @param guid GUIDSTRING
 --- @return string|nil
-function EntityStore:GetPropNameFromGuid(guid)
-    if GuidToDisplayName[guid] then
-        return GuidToDisplayName[guid]
-    end
-    return nil
+function EntityStore:GetDisplayName(guid)
+    return GuidToDisplayName[guid]
 end
 
 function EntityStore:GetGuidFromPropName(displayName)
@@ -563,6 +624,135 @@ function EntityStore:UploadVisualPresets()
 end
 
 EntityStore:SetupServerListeners()
+
+--#region Collection
+
+--- @param colName string
+--- @param parent string?
+--- @return string? finalName, string? colId
+function EntityStore:CreateCollection(colName, parent)
+    local colId = RBUtils.Uuid_v4()
+
+    local finalName = findUniqueName(colName, colId)
+
+    if not self.Tree:AddTree(colId, parent) then
+        return
+    end
+
+    DisplayNameToGuid[finalName] = colId
+    GuidToDisplayName[colId]     = finalName
+
+    return finalName, colId
+end
+
+--- @param colId string
+--- @param colName string
+--- @param parentKey string?
+--- @return string?
+--- @return string?
+function EntityStore:RegisterCollection(colId, colName, parentKey)
+    if not colId or not colName then
+        return
+    end
+
+    if self.Tree:Find(colId) then
+        return
+    end
+
+    local finalName = addName(colName, colId)
+
+    self.Tree:AddTree(colId, parentKey)
+
+    return finalName, colId
+end
+
+--- @param colId string
+--- @return boolean?
+function EntityStore:DestoryCollection(colId)
+    local groupName = GuidToDisplayName[colId]
+
+    if not groupName then
+        Warning("Attempt to destory a unknown group")
+        return
+    end
+
+    local suc = self.Tree:RemoveButKeepChildren(colId)
+
+    if not suc then
+        Warning("Failed to destory group: " .. groupName)
+        return
+    end
+
+    removeName(groupName)
+    cachedToRestore[colId] = groupName
+
+    return suc
+end
+
+--- @param colId string
+--- @param newName string
+--- @return string? finalName
+function EntityStore:RenameCollection(colId, newName)
+    local oldName = GuidToDisplayName[colId]
+
+    if not oldName then
+        Warning("Attempt to rename a unknown group")
+        return
+    end
+
+    removeName(oldName)
+    local finalName = addName(newName, colId)
+
+    return finalName
+end
+
+--- @alias treeNode table<string, treeNode>
+
+--- @param rootKey string
+--- @param rootName string
+--- @param tree treeNode
+--- @param collectionNames table<string, string> 
+function EntityStore:CreateCollecitonTree(rootKey, rootName, tree, collectionNames)
+    _P("Building Collection Tree")
+
+    local finalName, rootId = self:RegisterCollection(rootKey, rootName)
+
+    if not finalName or not rootId then
+        Warning("Failed to create collection tree with root name: " .. rootName)
+        return
+    end
+
+    _P("Root Name: " .. finalName)
+    _D(collectionNames)
+    _D(tree)
+
+    --- @type {Node: treeNode, ParentKey:string}
+    local stack = { { Node = tree, ParentKey = rootId } }
+
+    while #stack > 0 do
+        local node = table.remove(stack)
+
+        for childColId, childNode in pairs(node.Node) do
+            local childName = collectionNames[childColId]
+            if not childName then
+                goto continue
+            end
+
+            local finalChildName, newChildId = self:RegisterCollection(childColId, childName, node.ParentKey)
+            if not finalChildName or not newChildId then
+                Warning("Failed to register collection with id: " .. childColId .. " and name: " .. childName)
+                goto continue
+            end
+
+            table.insert(stack, { Node = childNode, ParentKey = newChildId })
+            ::continue::
+        end
+
+        
+    end
+end
+
+--#endregion Collection
 
 --#region Filter
 

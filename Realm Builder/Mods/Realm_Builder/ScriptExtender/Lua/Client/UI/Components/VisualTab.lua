@@ -1744,6 +1744,10 @@ function VisualTabHelpers.GetCurrentVisualEdit(guid)
         return nil
     end
 
+    if not next(result.Materials) and not next(result.Effects) and not next(result.Transforms) then
+        return nil
+    end
+
     return result
 end
 

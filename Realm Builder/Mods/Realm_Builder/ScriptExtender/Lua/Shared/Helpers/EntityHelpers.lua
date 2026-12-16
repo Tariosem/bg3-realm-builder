@@ -382,6 +382,16 @@ function RBGetScale(guid)
     return scale[1], scale[2], scale[3]
 end
 
+--- @param guid string
+--- @return Transform
+function RBGetTransform(guid)
+    return {
+        Translate = { RBGetPosition(guid) },
+        RotationQuat = { RBGetRotation(guid) },
+        Scale = { RBGetScale(guid) }
+    }
+end
+
 --- @return number|nil, number|nil, number|nil
 function GetHostPosition()
     return RBGetPosition(RBGetHostCharacter())

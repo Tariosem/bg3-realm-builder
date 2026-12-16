@@ -1,6 +1,8 @@
 --- some global instances
 RB_GLOBALS = RB_GLOBALS or {}
 
+DO_NOTHING = function() end
+
 GUID_NULL = "00000000-0000-0000-0000-000000000000"
 
 RB_PROP_TAG = "02131330-7126-43c4-b5a3-b619e42dcf50"

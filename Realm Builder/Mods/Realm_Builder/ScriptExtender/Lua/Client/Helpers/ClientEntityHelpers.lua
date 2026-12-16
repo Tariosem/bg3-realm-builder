@@ -104,7 +104,7 @@ end
 ---@param guid GUIDSTRING
 ---@return string
 function RBGetName(guid)
-    local outlineName = EntityStore:GetPropNameFromGuid(guid)
+    local outlineName = EntityStore:GetDisplayName(guid)
     if outlineName then
         return outlineName
     end

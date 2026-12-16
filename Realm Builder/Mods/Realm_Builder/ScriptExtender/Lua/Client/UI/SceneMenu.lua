@@ -3,25 +3,13 @@ SCENEMENU_HEIGHT = 1200 * SCALE_FACTOR
 
 local ClientPresetData = {}
 
-local function UpdatePresetDataFromServer(data)
-    if not data or not data.Presets then
-        Warning("UpdatePresetDataFromServer: Invalid data received")
-        return
-    end
-
-    for name, presetData in ipairs(data) do
-        if not ClientPresetData[name] then
-            ClientPresetData[name] = presetData 
-        end
-    end
-end
-
 --- @class RB_SceneData
 --- @field PresetType "Relative"|"Absolute"
 --- @field Name string
 --- @field Level string
 --- @field ModList table<string, {Name:string, Author:string}>
---- @field Tree TreeTable
+--- @field Tree TreeTable serialized
+--- @field Collections table<string, string> -- collection id -> collection display name
 --- @field Description string|nil
 --- @field Highlight boolean|nil
 --- @field HighlightColor Vec4|nil
@@ -176,7 +164,6 @@ function SceneMenu:Render()
     self.iconBGcolorPicker = previewConfigPopup:AddColorEdit(GetLoca("Icon BG Color"))
     self.iconBGcolorPicker.Color = self.iconBGcolor
 
-
     --AddStyleDebugWindow(collapsingTable)
 
     self:RenderSidebarSelection()
@@ -203,7 +190,7 @@ function SceneMenu:Destroy()
 
 end
 
-function SceneMenu:SavePreset(name, overwrite, candiates)
+function SceneMenu:SavePreset(name, overwrite, candiates, rootKey)
     if not name or name == "" then
         Error("Preset name cannot be empty.")
         return
@@ -215,6 +202,11 @@ function SceneMenu:SavePreset(name, overwrite, candiates)
     if not anchor or anchor == "" then
         anchor = RBGetHostCharacter()
     end
+
+    --- @type Transform
+    local anchorTransform = RBGetTransform(anchor)
+    local worldToParent = MathUtils.WorldToParentSpace
+    local isRelative = self.isRelative
 
     local infos = {}
     if candiates then
@@ -240,6 +232,8 @@ function SceneMenu:SavePreset(name, overwrite, candiates)
     end
 
     local modList = {}
+    local guids = {}
+    local parentDisplayName = {}
     for guid, entInfo in pairs(infos) do
         local entity = Ext.Entity.Get(guid)
         if not entity then goto continue end
@@ -248,23 +242,19 @@ function SceneMenu:SavePreset(name, overwrite, candiates)
 
         entInfo.Group = entInfo.Group and entInfo.Group ~= "" and entInfo.Group or name
 
-        local pos, rot = nil, nil
-        if self.isRelative then
-            pos = MathUtils.SaveLocalRelativePosOffset(entInfo.Guid, anchor)
-            rot = MathUtils.SaveLocalRelativeRotOffset(entInfo.Guid, anchor)
-        else
-            pos = {RBGetPosition(entInfo.Guid)}
-            rot = {EntityHelpers.GetQuatRotation(entInfo.Guid)}
-        end
-        local scale = {RBGetScale(entInfo.Guid)}
+        local childTransform = RBGetTransform(guid)
+        table.insert(guids, entInfo.Guid)
 
-        entInfo.Position = pos
-        entInfo.Rotation = rot
-        entInfo.Scale = scale
+        entInfo.Transform = isRelative and worldToParent(childTransform, anchorTransform) or childTransform
         entInfo.Level = levelName
         --- @diagnostic disable-next-line
         entInfo.VisualPreset = VisualTabHelpers.GetCurrentVisualEdit(entInfo.Guid)
-        entInfo.Path = EntityStore:GetEntityPath(entInfo.Guid)
+        entInfo.Parent = entInfo.Parent
+
+        if not parentDisplayName[entInfo.Parent] then
+            parentDisplayName[entInfo.Parent] = EntityStore:GetDisplayName(entInfo.Parent) or entInfo.Parent
+        end
+
 
         local template = RBUtils.TakeTailTemplate(entInfo.TemplateId)
         local templateObj = Ext.Template.GetTemplate(template)
@@ -276,7 +266,7 @@ function SceneMenu:SavePreset(name, overwrite, candiates)
         if templateObj and templateObj.TemplateType == "Item" then
             local statObj = Ext.Stats.GetStatsLoadedBefore(templateObj.Stats) --[[@as StatsObject]] 
             if not statObj then
-                statObj = Ext.Stats.Get(templateObj.Stats) 
+                statObj = Ext.Stats.Get(templateObj.Stats)
             end
             if statObj and statObj.ModId and not modList[statObj.ModId] then
                 local modObj = Ext.Mod.GetMod(statObj.ModId)
@@ -301,12 +291,31 @@ function SceneMenu:SavePreset(name, overwrite, candiates)
         ::continue::
     end
 
+    local tree = EntityStore.Tree
+    rootKey = rootKey or tree:FindLCA(guids)
+
+    local savedTree = RBUtils.DeepCopy(tree:Find(rootKey) or {})
+    local collections = {}
+    local stack = { savedTree }
+    while #stack > 0 do
+        local node = table.remove(stack)
+        for key, child in pairs(node) do
+            if not tree:IsLeaf(key) then
+                collections[key] = EntityStore:GetDisplayName(key) or key
+                stack[#stack + 1] = child
+            end
+        end
+    end
+
     self.sceneDatas[name] = {
         PresetType = self.isRelative and "Relative" or "Absolute",
         Name = name,
         Level = _C().Level.LevelName,
         ModList = modList,
         Spawned = spawned,
+        Tree = savedTree,
+        Collections = collections,
+        RootKey = rootKey,
     }
 
     self:SaveToFile(name)
@@ -386,8 +395,9 @@ function SceneMenu:LoadPreset(name, isPreview, force)
     if isPreview then
         data.SpawnType = "Preview"
     end
-    data.Position = {RBGetPosition(parentObj)}
-    data.Rotation = {EntityHelpers.GetQuatRotation(parentObj)}
+
+    data.Transform = RBGetTransform(parentObj)
+
     Commands.SpawnPreset(data)
 
     return nil
@@ -772,10 +782,17 @@ function SceneMenu:RenderPresetDetails(name)
     end
 
     local propsRow = rootTable:AddRow()
+    local collectionNames = presetData.Collections or {}
 
     for guid, entInfo in pairs(propsInfos) do
         local cell = propsRow:AddCell()
-        local header = self:RenderPresetObjectInfo(cell, entInfo, name, presetData.PresetType, propsTree:GetPath(guid, true, true))
+        local path = propsTree:GetPath(guid, true, true)
+        local humanPath = {}
+        for i, colKey in ipairs(path) do
+            local collectionName = collectionNames[colKey] or colKey
+            table.insert(humanPath, collectionName)
+        end
+        local header = self:RenderPresetObjectInfo(cell, entInfo, name, presetData.PresetType, humanPath)
         table.insert(propHeaders, header)
     end
 
@@ -793,9 +810,9 @@ function SceneMenu:RenderPresetObjectInfo(parent, entInfo, presetName, presetTyp
     end
     local displayName = entInfo.DisplayName or "Unknown"
     local guid = entInfo.Guid or "Unknown"
-    local pos = entInfo.Position or {0, 0, 0}
-    local rot = entInfo.Rotation or {0, 0, 0, 1}
-    local scale = entInfo.Scale or {1, 1, 1}
+    local pos = entInfo.Transform.Translate or {0, 0, 0}
+    local rot = entInfo.Transform.RotationQuat or {0, 0, 0, 1}
+    local scale = entInfo.Transform.Scale or {1, 1, 1}
     local visible = entInfo.Visible and GetLoca("Visible") or GetLoca("Hidden")
     local gravity = entInfo.Gravity and GetLoca("On") or GetLoca("Off")
     local persistent = entInfo.Persistent and GetLoca("Yes") or GetLoca("No")
@@ -854,21 +871,21 @@ function SceneMenu:RenderPresetObjectInfo(parent, entInfo, presetName, presetTyp
     posInput.IDContext = "PosInput"
     posInput.SameLine = true
     posInput.Components = 3
-    posInput.Value = {RBStringUtils.FormatDecimal(pos[1], 2), RBStringUtils.FormatDecimal(pos[2], 2), RBStringUtils.FormatDecimal(pos[3], 2), 0}
+    posInput.Value = {RBStringUtils.FormatDecimal(pos[1], 2) or 0, RBStringUtils.FormatDecimal(pos[2], 2) or 0, RBStringUtils.FormatDecimal(pos[3], 2) or 0, 0}
 
     iconTooltip:AddText(GetLoca("Rotation") .. " :")
     local rotInput = iconTooltip:AddInputScalar("")
     rotInput.IDContext = "RotInput"
     rotInput.SameLine = true
     rotInput.Components = 4
-    rotInput.Value = {RBStringUtils.FormatDecimal(rot[1], 2), RBStringUtils.FormatDecimal(rot[2], 2), RBStringUtils.FormatDecimal(rot[3], 2), RBStringUtils.FormatDecimal(rot[4], 2)}
+    rotInput.Value = {RBStringUtils.FormatDecimal(rot[1], 2) or 0, RBStringUtils.FormatDecimal(rot[2], 2) or 0, RBStringUtils.FormatDecimal(rot[3], 2) or 0, RBStringUtils.FormatDecimal(rot[4], 2) or 1}
 
     iconTooltip:AddText(GetLoca("Scale") .. " :")
     local scaleInput = iconTooltip:AddInputScalar("")
     scaleInput.IDContext = "ScaleInput"
     scaleInput.SameLine = true
     scaleInput.Components = 3
-    scaleInput.Value = {RBStringUtils.FormatDecimal(scale[1], 2), RBStringUtils.FormatDecimal(scale[2], 2), RBStringUtils.FormatDecimal(scale[3], 2), 0}
+    scaleInput.Value = {RBStringUtils.FormatDecimal(scale[1], 2) or 1, RBStringUtils.FormatDecimal(scale[2], 2) or 0, RBStringUtils.FormatDecimal(scale[3], 2) or 0, 0}
 
     addSe()
 
@@ -897,16 +914,20 @@ function SceneMenu:RenderPresetObjectInfo(parent, entInfo, presetName, presetTyp
             parent = RBGetHostCharacter()
         end
 
-        local fpos, frot = nil, nil
+        local finalTransform = nil
         if presetType == "Absolute" then
-            fpos = pos
-            frot = rot
+            finalTransform = entInfo.Transform or {
+                entInfo.Position or {0, 0, 0},
+                entInfo.Rotation or {0, 0, 0, 1},
+                entInfo.Scale or {1, 1, 1}
+            }
         else
-            fpos, frot = MathUtils.GetLocalRelativeTransformFromGuid(parent, pos, rot)
+            local parentTransform = RBGetTransform(parent)
+            finalTransform = MathUtils.ParentToWorldSpace(parentTransform, entInfo.Transform)
         end
 
-        if not fpos or not frot then
-            Error("Failed to get final transform for prop: " .. (entInfo.DisplayName or "Unknown"))
+        if not finalTransform then
+            Warning("Failed to calculate final transform for entity: " .. tostring(entInfo.Guid))
             return nil
         end
 
@@ -915,8 +936,7 @@ function SceneMenu:RenderPresetObjectInfo(parent, entInfo, presetName, presetTyp
             Type = "Preview",
             EntInfo = {
                 VisualPreset = visualPreset,
-                Position = fpos,
-                Rotation = frot,
+                Transform = finalTransform,
             },
             TemplateId = entInfo.TemplateId,
         }
@@ -987,6 +1007,31 @@ function SceneMenu:SaveToFile(presetName)
     end
 end
 
+--- backward compatibility for old preset format
+--- @param data RB_SceneData
+function SceneMenu:MigrateFileFormat(data)
+    local changed = false
+
+    for _, spawned in pairs(data.Spawned or {}) do
+        if not spawned.Transform then
+            spawned.Transform = {
+                Translate = spawned.Position or {0, 0, 0},
+                RotationQuat = spawned.Rotation or {0, 0, 0, 1},
+                Scale = spawned.Scale or {1, 1, 1}
+            }
+            spawned.Position = nil
+            spawned.Rotation = nil
+            spawned.Scale = nil
+            changed = true
+        end
+    end
+
+    if changed then
+        self:SaveToFile(data.Name)
+    end
+
+end
+
 function SceneMenu:LoadFromFile()
     local refFilePath = FilePath.GetPresetReferencePath()
     local refData = Ext.IO.LoadFile(refFilePath)
@@ -1006,8 +1051,10 @@ function SceneMenu:LoadFromFile()
             Warning("PresetManager: Preset file not found for " .. name)
             self.sceneDatas[name] = nil
         end
+        if self.sceneDatas[name] then
+            self:MigrateFileFormat(self.sceneDatas[name])
+        end
     end
-    
 end
 
 function SceneMenu:TryToLoadFile(presetName)

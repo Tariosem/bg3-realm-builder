@@ -198,6 +198,7 @@ function MathUtils.SaveLocalRelativePosOffset(childUuid, parentUuid)
 
     local delta = Ext.Math.Sub(childPos, parentPos)
     local parentRotInv = Ext.Math.QuatInverse({pqx, pqy, pqz, pqw})
+    --- @diagnostic disable-next-line
     local localOffset = Ext.Math.QuatRotate(parentRotInv, delta)
 
     return localOffset
@@ -221,27 +222,23 @@ function MathUtils.SaveLocalRelativeRotOffset(childUuid, parentUuid)
     return relativeQuat
 end
 
-function MathUtils.SaveLocalRelativeTransform(pivotTransform, worldPos, worldQuat, worldScale)
-    if not pivotTransform or not worldPos or not worldQuat then return end
-    local px, py, pz = pivotTransform.Translate[1], pivotTransform.Translate[2], pivotTransform.Translate[3]
-    local pqx, pqy, pqz, pqw = pivotTransform.RotationQuat[1], pivotTransform.RotationQuat[2], pivotTransform.RotationQuat[3], pivotTransform.RotationQuat[4]
+--- @param pivotTransform Transform
+--- @param transform Transform
+--- @return Transform|nil relativeTransform
+function MathUtils.WorldToParentSpace(pivotTransform, transform)
+    if not pivotTransform or not transform then return nil end
 
-    if not px or not py or not pz or not pqx or not pqy or not pqz or not pqw then
-        --Error("Failed to get pivot position or rotation")
-        return nil, nil
-    end
-
-    local delta = Ext.Math.Sub(worldPos, {px, py, pz})
-    local parentRotInv = Ext.Math.QuatInverse({pqx, pqy, pqz, pqw})
-    local localOffset = Ext.Math.QuatRotate(parentRotInv, delta)
-
-    local relativeQuat = Ext.Math.QuatMul(parentRotInv, worldQuat)
-    relativeQuat = Ext.Math.QuatNormalize(relativeQuat)
+    local eml = Ext.Math
+    local parentRotInv = eml.QuatInverse(pivotTransform.RotationQuat)
+    local offset = eml.Sub(transform.Translate, pivotTransform.Translate)
+    --- @diagnostic disable-next-line
+    local rotated = eml.QuatRotate(parentRotInv, offset)
+    local localOffset = eml.Div(rotated, pivotTransform.Scale)
 
     return {
-        Translate = {localOffset[1], localOffset[2], localOffset[3]},
-        RotationQuat = {relativeQuat[1], relativeQuat[2], relativeQuat[3], relativeQuat[4]},
-        Scale = worldScale or {1, 1, 1}
+        Translate = localOffset,
+        RotationQuat = eml.QuatMul(parentRotInv, transform.RotationQuat),
+        Scale = eml.Div(transform.Scale, pivotTransform.Scale),
     }
 end
 
@@ -256,51 +253,41 @@ function MathUtils.GetLocalRelativeTransformFromGuid(parentUuid, posOffset, rotO
         return nil, nil
     end
 
-    local px, py, pz = RBGetPosition(parentUuid)
-    local pqx, pqy, pqz, pqw = EntityHelpers.GetQuatRotation(parentUuid)
-    local psx, psy, psz = RBGetScale(parentUuid)
+    local parentPos = {RBGetPosition(parentUuid)}
+    local parentRot = {RBGetRotation(parentUuid)}
 
-    if not px or not py or not pz or not pqx or not pqy or not pqz or not pqw then
-        --Error("Failed to get parent position or rotation")
-        return nil, nil
-    end
+    local world = MathUtils.WorldToParentSpace({
+        Translate = parentPos,
+        RotationQuat = parentRot,
+        Scale = {1, 1, 1}
+    }, {
+        Translate = posOffset,
+        RotationQuat = rotOffset,
+        Scale = {1, 1, 1}
+    })
 
-    return MathUtils.GetLocalRelativeTransform(
-        {
-            Translate = {px, py, pz},
-            RotationQuat = {pqx, pqy, pqz, pqw},
-            Scale = {psx, psy, psz}
-        },
-        posOffset,
-        rotOffset
-    )
+    world = world or {}
+    
+    return world.Translate, world.RotationQuat
 end
 
 --- @param transfrom Transform
---- @param posOffset Vec3
---- @param rotOffset Quat
---- @return Vec3|nil finalPosition
---- @return Quat|nil finalRotation
-function MathUtils.GetLocalRelativeTransform(transfrom, posOffset, rotOffset)
-    local px, py, pz = transfrom.Translate[1], transfrom.Translate[2], transfrom.Translate[3]
-    local pqx, pqy, pqz, pqw = transfrom.RotationQuat[1], transfrom.RotationQuat[2], transfrom.RotationQuat[3], transfrom.RotationQuat[4]
-    local psx, psy, psz = transfrom.Scale[1], transfrom.Scale[2], transfrom.Scale[3]
+--- @param localTransform Transform
+--- @return Transform
+function MathUtils.ParentToWorldSpace(transfrom, localTransform)
+    local eml = Ext.Math
+    local scaledOffset = eml.Mul(localTransform.Translate, transfrom.Scale)
+    --- @diagnostic disable-next-line
+    local rotatedOffset = eml.QuatRotate(transfrom.RotationQuat, scaledOffset)
+    local worldPosition = eml.Add(transfrom.Translate, rotatedOffset)
+    local worldRotation = eml.QuatMul(transfrom.RotationQuat, localTransform.RotationQuat)
+    local worldScale = eml.Mul(transfrom.Scale, localTransform.Scale)
 
-    if not px or not py or not pz or not pqx or not pqy or not pqz or not pqw then
-        --Error("Failed to get parent position or rotation")
-        return nil, nil
-    end
-
-    local rotatedOffset = Ext.Math.QuatRotate({pqx, pqy, pqz, pqw}, posOffset)
-    local finalPosition = {
-        px + rotatedOffset[1] * psx,
-        py + rotatedOffset[2] * psy,
-        pz + rotatedOffset[3] * psz,
+    return {
+        Translate = worldPosition,
+        RotationQuat = worldRotation,
+        Scale = worldScale
     }
-    local finalQuat = Ext.Math.QuatMul({pqx, pqy, pqz, pqw}, rotOffset)
-    finalQuat = Ext.Math.QuatNormalize(finalQuat)
-
-    return finalPosition, finalQuat
 end
 
 --- @param childUuid string
