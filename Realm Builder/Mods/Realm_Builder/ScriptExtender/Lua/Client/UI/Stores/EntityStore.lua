@@ -668,7 +668,7 @@ end
 
 --- @param colId string
 --- @return boolean?
-function EntityStore:DestoryCollection(colId)
+function EntityStore:RemoveCollection(colId)
     local groupName = GuidToDisplayName[colId]
 
     if not groupName then
@@ -687,6 +687,25 @@ function EntityStore:DestoryCollection(colId)
     cachedToRestore[colId] = groupName
 
     return suc
+end
+
+--- @param colId string
+--- @return boolean?
+function EntityStore:RestoreCollection(colId)
+    local groupName = cachedToRestore[colId]
+
+    if not groupName then
+        Warning("Attempt to restore a unknown group")
+        return
+    end
+
+    local finalName = addName(groupName, colId)
+
+    self.Tree:AddTree(colId)
+
+    cachedToRestore[colId] = nil
+
+    return true
 end
 
 --- @param colId string

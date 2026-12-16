@@ -48,7 +48,7 @@ function ImguiElements.AddTree(parent, label, open)
     local children = {}
     local headerGroup = panelGroup:AddGroup(label .. "_TreeHeaderGroup##uuid_" .. uuid)
     local arrowReserved = headerGroup:AddImageButton("##" .. label .. uuid,
-        open and RB_ICONS.Menu_Down or RB_ICONS.Menu_Right, IMAGESIZE.ROW)
+        open and RB_ICONS.Menu_Down or RB_ICONS.Menu_Right, IMAGESIZE.FRAME)
     local iconReserved = headerGroup:AddGroup("##" .. label .. "_IconReserved_" .. uuid)
     local headerTab  = headerGroup:AddTable("##" .. label .. "_HeaderTab_" .. uuid, 2)
     headerTab.ColumnDefs[1] = { WidthStretch = true }
@@ -141,7 +141,7 @@ function ImguiElements.AddTree(parent, label, open)
             end
         end,
         AddTreeIcon = function(_, iconName, iconSize)
-            treeIcon = iconReserved:AddImageButton("##" .. uuid .. "Tree___Icon", iconName, iconSize or IMAGESIZE.ROW)
+            treeIcon = iconReserved:AddImageButton("##" .. uuid .. "Tree___Icon", iconName, iconSize or IMAGESIZE.FRAME)
             treeIcon.IDContext = "TreeIcon__" .. uuid
             StyleHelpers.ClearAllBorders(treeIcon)
             treeIcon:SetColor("Button", { 0, 0, 0, 0 })

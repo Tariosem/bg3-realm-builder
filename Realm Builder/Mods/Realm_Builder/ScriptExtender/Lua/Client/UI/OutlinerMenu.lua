@@ -196,6 +196,7 @@ end
 function OutlinerMenu:RenderTreeList()
     local panel = self.panel
     local tree = EntityStore.Tree
+    local spacing = 8 * SCALE_FACTOR
 
     local treeList = self.propTreeList or TreeList.new(panel, "Outliner", tree)
     treeList.parent = panel
@@ -276,7 +277,7 @@ function OutlinerMenu:RenderTreeList()
         local displayName = propData and propData.DisplayName or key
 
         local icon = RBGetIcon(propData.Guid)
-        local image = node:AddImageButton(propData.Guid, icon, IMAGESIZE.ROW) --[[@as ExtuiImageButton]]
+        local image = node:AddImageButton(propData.Guid, icon, IMAGESIZE.FRAME) --[[@as ExtuiImageButton]]
         local selectable = node:AddSelectable(displayName .. "##" .. key) --[[@as ExtuiSelectable]]
         self:SetupLeaf(selectable, key, node)
         selectable.SameLine = true
@@ -290,7 +291,7 @@ function OutlinerMenu:RenderTreeList()
         image.OnClick = self.ImageOnClick
 
         local eyeIcon = propData.Visible and RB_ICONS.Eye or RB_ICONS.Eye_Slash
-        local eyeImage = fixedCell:AddImageButton("EyeButton##" .. key, eyeIcon, IMAGESIZE.ROW) --[[@as ExtuiImageButton]]
+        local eyeImage = fixedCell:AddImageButton("EyeButton##" .. key, eyeIcon, IMAGESIZE.FRAME) --[[@as ExtuiImageButton]]
         eyeImage.UserData = {
             Key = key
         }
@@ -373,7 +374,7 @@ function OutlinerMenu:RenderTreeList()
     end
 
     treeList.RenderTree = function (sel, key, node, fixedCell)
-        local nodeIcon = node:AddImageButton("NodeIcon##" .. key, RB_ICONS.Collection, IMAGESIZE.ROW) --[[@as ExtuiImageButton]]
+        local nodeIcon = node:AddImageButton("NodeIcon##" .. key, RB_ICONS.Collection, IMAGESIZE.FRAME) --[[@as ExtuiImageButton]]
         nodeIcon.SameLine = true
         nodeIcon.UserData = {
             Key = key
@@ -401,7 +402,7 @@ function OutlinerMenu:RenderTreeList()
         
         local isVisible = self:IsCollectionVisible(key)
         local eyeIcon = isVisible and RB_ICONS.Eye or RB_ICONS.Eye_Slash
-        local eyeImage = fixedCell:AddImageButton("EyeButton##" .. key, eyeIcon, IMAGESIZE.ROW)
+        local eyeImage = fixedCell:AddImageButton("EyeButton##" .. key, eyeIcon, IMAGESIZE.FRAME)
         self.eyeImageRefs[key] = eyeImage
         setupEyeHover(eyeImage, not isVisible)
 
@@ -451,6 +452,7 @@ function OutlinerMenu:RenderTreeList()
         self:UpdateList()
     end
 
+    --- @param panel ExtuiTreeParent
     treeList.RenderCustomTopBar = function (sel, panel)
         local selectable = panel:AddSelectable("Filter Settings##TopBarSelectable")
         local popup = panel:AddPopup("TreeListCustomTopbar")
@@ -679,11 +681,7 @@ function OutlinerMenu:CommonContext()
         end
 
         if #entities > 0 then
-            Commands.DeleteCommand(entities)
-        end
-
-        for _, colKey in ipairs(collectionsToRemove) do
-            EntityStore:DestoryCollection(colKey)
+            Commands.DeleteCommand(entities, collectionsToRemove)
         end
 
         self.propTreeList:ClearSelection()

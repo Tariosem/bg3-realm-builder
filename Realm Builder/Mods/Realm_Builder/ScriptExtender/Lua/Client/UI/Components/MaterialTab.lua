@@ -48,7 +48,7 @@ function MaterialTab:Render(parent)
     local sourceFileName = self.ParentNodeName
     parent = parent or self.Parent
     local parentNode = ImguiElements.AddTree(self.Parent, sourceFileName, false)
-    parentNode:AddTreeIcon(RB_ICONS.Mask, IMAGESIZE.ROW).Tint = ColorUtils.HexToRGBA("FFAC3232")
+    parentNode:AddTreeIcon(RB_ICONS.Mask, IMAGESIZE.FRAME).Tint = ColorUtils.HexToRGBA("FFAC3232")
     parentNode.AllowItemOverlap = true
     self.ParentNode = parentNode
     self.Panel = parentNode.Panel
@@ -62,7 +62,7 @@ function MaterialTab:Render(parent)
     }
 
     parentNode.OnDragStart = function(sel)
-        sel.DragPreview:AddImage(RB_ICONS.Mask, IMAGESIZE.ROW).Tint = ColorUtils.HexToRGBA("FFAC3232")
+        sel.DragPreview:AddImage(RB_ICONS.Mask, IMAGESIZE.FRAME).Tint = ColorUtils.HexToRGBA("FFAC3232")
         sel.DragPreview:AddText(sourceFileName).SameLine = true
     end
 
@@ -93,6 +93,7 @@ function MaterialTab:Render(parent)
     self.ResetFuncs = {}
     self.ParamTables = {}
     local searchBar = parentNode:AddInputText("####" .. self.MaterialName .. "Global")
+    searchBar.SizeHint = { -EPSILON, 0 }
     searchBar.IDContext = "MaterialParamSearchBox" .. self.MaterialName .. "Global" .. tostring(math.random())
     searchBar.Hint = "Search parameters..."
     searchBar.OnChange = function(sel)

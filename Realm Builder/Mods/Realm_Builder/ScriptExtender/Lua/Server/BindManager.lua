@@ -1,6 +1,5 @@
 --- @class BindInfo
---- @field RelativePosition number[]? server only
---- @field RelativeRotation number[]? server only
+--- @field Transform Transform -- server only
 --- @field KeepLookingAt boolean
 --- @field FollowParent boolean
 --- @field BindParent GUIDSTRING
@@ -14,6 +13,33 @@ BindManager = {
     BindStores = {},
     OffsetTimers = {},
 }
+
+local scale = {1,1,1}
+
+local function calculateLocalTransform(child, parent)
+    local childTransform  = RBGetTransform(child)
+    local parentTransform = RBGetTransform(parent)
+    local ok, localTransform  = pcall(MathUtils.WorldToParentSpace, parentTransform, childTransform)
+
+    if not ok or not localTransform then
+        Warning("Failed to calculate local transform for child: " .. tostring(child) .. " and parent: " .. tostring(parent))
+        return nil
+    end
+
+    return localTransform
+end
+
+local function calculateWorldTransform(child, parent, localTransform)
+    local parentTransform = RBGetTransform(parent)
+    local ok, worldTransform  = pcall(MathUtils.ParentToWorldSpace, parentTransform, localTransform)
+
+    if not ok or not worldTransform then
+        Warning("Failed to calculate world transform for child: " .. tostring(child) .. " and parent: " .. tostring(parent))
+        return nil
+    end
+
+    return worldTransform
+end
 
 ---@param child GUIDSTRING
 ---@param parent GUIDSTRING
@@ -77,6 +103,21 @@ function BindManager:Bind(child, parent, attributes)
         return true
     end
 
+    
+
+    self.BindStores[child] = self.BindStores[child] or {}
+
+    local localTransform = calculateLocalTransform(child, parent)
+
+    if not localTransform then
+        Warning("Failed to calculate local transform for child: " .. tostring(child) .. " and parent: " .. tostring(parent))
+        return false
+    end
+
+    self.BindStores[child].Transform = localTransform
+    self.BindStores[child].KeepLookingAt = keepLookingAt and keepLookingAt or false
+    self.BindStores[child].FollowParent = followParent
+
     local parentParent = self.BindTree:GetParentKey(parent)
 
     if not self.BindTree:Find(parent) then
@@ -88,13 +129,6 @@ function BindManager:Bind(child, parent, attributes)
 
     self.BindTree:Reparent(parent, parentParent)
     self.BindTree:Reparent(child, parent)
-
-    self.BindStores[child] = self.BindStores[child] or {}
-
-    self.BindStores[child].RelativePosition = MathUtils.SaveLocalRelativePosOffset(child, parent)
-    self.BindStores[child].RelativeRotation = MathUtils.SaveLocalRelativeRotOffset(child, parent)
-    self.BindStores[child].KeepLookingAt = keepLookingAt and keepLookingAt or false
-    self.BindStores[child].FollowParent = followParent
 
     Debug("Current Bind Tree:")
     RainbowDumpTable(self.BindTree._table)
@@ -150,13 +184,20 @@ function BindManager:UpdateOffset(child)
     if not self.BindStores[child] then return end
     local parent = self.BindTree:GetParentKey(child)
     if not parent then return end
-    self.BindStores[child].RelativePosition = MathUtils.SaveLocalRelativePosOffset(child, parent)
-    self.BindStores[child].RelativeRotation = MathUtils.SaveLocalRelativeRotOffset(child, parent)
+    
+    local localTransform = calculateLocalTransform(child, parent)
+    if not localTransform then
+        Warning("Failed to calculate local transform for child: " .. tostring(child) .. " and parent: " .. tostring(parent))
+        return
+    end
+
+    self.BindStores[child].Transform = localTransform
 end
 
 function BindManager:UpdateBind(child)
     local store = self.BindStores[child]
     local parent = self.BindTree:GetParentKey(child)
+
     if parent == TreeTable.GetRootKey() then
         Warning("BindManager: Parent is root, this should not happen.")
         return
@@ -226,39 +267,36 @@ function BindManager:HandleNotFollowParent(child, parent, store)
 end
 
 function BindManager:HandleFollowParent(child, parent, store)
-    local finalPos, finalRot = MathUtils.GetLocalRelativeTransformFromGuid(parent, store.RelativePosition, store.RelativeRotation)
+    local worldTransform = calculateWorldTransform(child, parent, store.Transform)
     
-    if not finalPos or not finalRot then
+    if not worldTransform then
         return false
     end
 
     if store.KeepLookingAt then
         local lookAt = MathUtils.LookAtParent(child, parent)
         if lookAt then
-            finalRot = lookAt
+            worldTransform.RotationQuat = lookAt
         end
     end
 
-    local posSuccess = OsirisHelpers.TeleportTo(child, table.unpack(finalPos))
-    local rotSuccess = OsirisHelpers.RotateTo(child, table.unpack(finalRot))
+    local posSuccess = OsirisHelpers.TeleportTo(child, table.unpack(worldTransform.Translate))
+    local rotSuccess = OsirisHelpers.RotateTo(child, table.unpack(worldTransform.RotationQuat))
     
     if EntityHelpers.IsCharacter(child) then
         NetChannel.SetVisualTransform:Broadcast({
             Guid = child,
             Transforms = {
-                [child] = {
-                    Translate = finalPos,
-                    RotationQuat = finalRot
-                }
+                [child] = worldTransform
             }
-        })  
+        })
     end
     
     if store.KeepLookingAt then
         self:UpdateOffset(child)
     end
     
-    return posSuccess and rotSuccess
+    return true
 end
 
 function BindManager:SetupBindTimer(guid)

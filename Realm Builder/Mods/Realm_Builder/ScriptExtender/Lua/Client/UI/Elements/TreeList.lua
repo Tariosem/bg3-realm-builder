@@ -92,23 +92,25 @@ function TreeList:Render()
     self:RenderTopBar()
 
     self.listWindow = self.panel:AddChildWindow("##" .. self.label .. "ListWindow")
+    self.listWindow.OnClick = function ()
+        self:ClearSelection()
+    end
     Ext.OnNextTick(function()
-        self.listWindow.Size = { -20, 800 * SCALE_FACTOR }
+        self.listWindow.Size = { -20 * SCALE_FACTOR, 800 * SCALE_FACTOR }
     end)
     self.listWindow.NoResize = false
 
     local _, screenHeight = UIHelpers.GetScreenSize()
-    local sliderHeight = ImguiHelpers.SafeAddSliderInt(self.panel, "##windowHeight", 800 * SCALE_FACTOR, screenHeight,
-        200)
+    local sliderHeight = ImguiHelpers.SafeAddSliderInt(self.panel, "##windowHeight", 800 * SCALE_FACTOR, screenHeight, 200 * SCALE_FACTOR)
     sliderHeight:SetColor("Text", { 0, 0, 0, 0 })
     sliderHeight.SameLine = true
     sliderHeight.Vertical = true
-    sliderHeight.VerticalSize = { 20, 800 * SCALE_FACTOR + 1 }
+    sliderHeight.VerticalSize = { 20 * SCALE_FACTOR, 800 * SCALE_FACTOR + 1 }
     sliderHeight.Value = RBUtils.ToVec4Int(800 * SCALE_FACTOR)
     sliderHeight.OnChange = function(slider)
         local height = slider.Value[1]
-        self.listWindow.Size = { -20, height + 1 }
-        sliderHeight.VerticalSize = { 20, height + 1 }
+        self.listWindow.Size = { -20 * SCALE_FACTOR, height + 1 }
+        sliderHeight.VerticalSize = { 20 * SCALE_FACTOR, height + 1 }
     end
     self:RenderList()
 end
@@ -277,6 +279,7 @@ function TreeList:RenderList(onComplete)
 
     local eps = EPSILON
     local slotHeight = 5 * SCALE_FACTOR
+    local spacing = spacing * SCALE_FACTOR
     self.slotHeight = slotHeight
     local useThread = false
     local thread = nil
@@ -322,8 +325,8 @@ function TreeList:RenderList(onComplete)
         yieldThread()
         local stack = {}
         local rootChildren = self:GetOrderedChildren(TreeTable.GetRootKey())
-        for i=#rootChildren, 1, -1 do
-            table.insert(stack, { key = rootChildren[i], depth = 1 })
+        for i=#rootChildren, 1, -1 do -- reverse since stack is first in last out
+            table.insert(stack, { rootChildren[i], 1 })
         end
 
         if #stack == 0 then
@@ -332,24 +335,20 @@ function TreeList:RenderList(onComplete)
             return
         end
         self.rootTable.Visible = true
-        local lastCell = nil
         while #stack > 0 do
             if outerSuspended then
                 self.panel.Disabled = false
                 return
             end
             local item = table.remove(stack)
-            local key, depth = item.key, item.depth
+            local key, depth = item[1], item[2]
             local node = self.tree:Find(key)
             if node then
                 local cell = row:AddCell()
-                local slot = cell:AddButton("##" .. key .. "Slot")
-                keyToSlot[key] = slot
                 self:SetupHoveringDetection(cell, key)
 
-                local indentDepth = (item.depth - 1) * 64 * SCALE_FACTOR
+                local indentDepth = (item[2] - 1) * 64 * SCALE_FACTOR
                 local innerTab = cell:AddTable(self.label, 3)
-                innerTab.PositionOffset = { 0, - slotHeight / 2 - spacing * SCALE_FACTOR}
                 innerTab.OptimizedDraw = true
                 innerTab.PreciseWidths = true
                 innerTab.ColumnDefs[1] = { WidthFixed = true, Width = indentDepth }
@@ -369,7 +368,7 @@ function TreeList:RenderList(onComplete)
                     cell.Visible = false
                 else
                     local icon = self.collapsedTree[key] and RB_ICONS.Tree_Collapsed or RB_ICONS.Tree_Expanded
-                    local arrowImage = leftCell:AddImageButton("##" .. key, icon, IMAGESIZE.ROW)
+                    local arrowImage = leftCell:AddImageButton("##" .. key, icon, IMAGESIZE.FRAME)
                     StyleHelpers.ApplyBorderlessImageButtonStyle(arrowImage)
                     ele = self:RenderTree(key, leftCell, fixedCell)
                     ele.SameLine = true
@@ -378,7 +377,7 @@ function TreeList:RenderList(onComplete)
 
                     local children = self:GetOrderedChildren(key)
                     for i =#children, 1, -1 do
-                        table.insert(stack, { key = children[i], depth = depth + 1 })
+                        table.insert(stack, { children[i], depth + 1 })
                     end
                 end
 
@@ -388,17 +387,13 @@ function TreeList:RenderList(onComplete)
                 keyToIndex[key] = itemCnt
                 indexToKey[itemCnt] = key
                 itemCnt = itemCnt + 1
-
-                lastCell = cell
             end
             yieldThread()
         end
         --sampleProfile("Finished creating UI elements")
 
-        if lastCell then
-            local lastSlot = row:AddCell():AddButton("##LastSlot")
-            self:SetupSlot(lastSlot)
-        end
+        local lastSlot = row:AddCell():AddButton("##LastSlot")
+        self:SetupSlot(lastSlot)
 
         for key, ele in pairs(keyToSelectable) do
             if outerSuspended then
@@ -812,7 +807,6 @@ end
 --- @param slot ExtuiButton
 function TreeList:SetupSlot(slot, key)
     local slotHeight = self.slotHeight
-    slot.PositionOffset = { 0, -slotHeight / 2 }
     slot.Size = { -EPSILON, slotHeight }
 
     slot:SetColor("Button", {0,0,0,0})

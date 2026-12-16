@@ -683,7 +683,7 @@ function TransformToolbar:RenderTopBar()
     local centerCell = row:AddCell()
     local rightCell = row:AddCell()
 
-    local closeButton = rightCell:AddImageButton("CloseTransformToolbar", RB_ICONS.X_Square, IMAGESIZE.ROW)
+    local closeButton = rightCell:AddImageButton("CloseTransformToolbar", RB_ICONS.X_Square, IMAGESIZE.FRAME)
     closeButton.OnClick = function()
         self:Toggle()
     end

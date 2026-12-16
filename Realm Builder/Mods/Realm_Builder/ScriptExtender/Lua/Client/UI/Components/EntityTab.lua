@@ -179,8 +179,8 @@ function EntityTab:RenderTransformMonitors(parent)
     positionDrag.Min = RBUtils.ToVec4(-maxDrag)
     positionDrag.Max = RBUtils.ToVec4(maxDrag)
 
-    local copyPosBtn = posLine:AddImageButton("##CopyPosBtn", RB_ICONS.Copy, IMAGESIZE.ROW)
-    local pastePosBtn = posLine:AddImageButton("##PastePosBtn", RB_ICONS.Clipboard, IMAGESIZE.ROW)
+    local copyPosBtn = posLine:AddImageButton("##CopyPosBtn", RB_ICONS.Copy, IMAGESIZE.FRAME)
+    local pastePosBtn = posLine:AddImageButton("##PastePosBtn", RB_ICONS.Clipboard, IMAGESIZE.FRAME)
     copyPosBtn.SameLine = true
     pastePosBtn.SameLine = true
     copyPosBtn:Tooltip():AddText(GetLoca("Copy Position"))
@@ -264,8 +264,9 @@ function EntityTab:RenderTransformMonitors(parent)
     rotationDrag.Components = 3
     rotationDrag.Value = {0,0,0,0}
 
-    local copyRotBtn = quatLine:AddImageButton("##CopyRotationBtn", RB_ICONS.Copy, IMAGESIZE.ROW)
-    local pasteRotBtn = quatLine:AddImageButton("##PasteRotationBtn", RB_ICONS.Clipboard, IMAGESIZE.ROW)
+
+    local copyRotBtn = quatLine:AddImageButton("##CopyRotationBtn", RB_ICONS.Copy, IMAGESIZE.FRAME)
+    local pasteRotBtn = quatLine:AddImageButton("##PasteRotationBtn", RB_ICONS.Clipboard, IMAGESIZE.FRAME)
     copyRotBtn.SameLine = true
     pasteRotBtn.SameLine = true
     copyRotBtn:Tooltip():AddText(GetLoca("Copy Rotation"))

@@ -155,6 +155,26 @@ function Draw3D:Resize()
     self.win:SetSize(screenWH)
 end
 
+function Draw3D:Unique()
+    local seen = {}
+    local toRemove = {}
+
+    for i, primitive in ipairs(self.primitives) do
+        if primitive.Name then
+            if seen[primitive.Name] then
+                table.insert(toRemove, i)
+            else
+                seen[primitive.Name] = true
+            end
+        end
+    end
+
+    table.sort(toRemove, function(a, b) return a > b end)
+    for _, i in ipairs(toRemove) do
+        table.remove(self.primitives, i)
+    end
+end
+
 function Draw3D:AddPrimitive(primitive)
     self.primitives = self.primitives or {}
     table.insert(self.primitives, primitive)
@@ -165,6 +185,8 @@ function Draw3D:AddPrimitive(primitive)
         primitive.OutlineThickness = primitive.OutlineThickness * SCALE_FACTOR
     end
     self.dirty = true
+    
+    self:Unique()
     self:OnPrimitiveChanged()
 end
 

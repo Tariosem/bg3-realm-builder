@@ -339,7 +339,7 @@ function MaterialPresetsMenu:RenderFolderPanel(presetTab, presetHeaders, exportS
         newFolderRow = presetTab:AddRow()
         local newFolderCell = newFolderRow:AddCell()
         local createFolderBtn = newFolderCell:AddImageButton("##CreateMaterialPresetFolderBtn", RB_ICONS.Plus_Square,
-            IMAGESIZE.ROW)
+            IMAGESIZE.FRAME)
         StyleHelpers.ApplyBorderlessImageButtonStyle(createFolderBtn)
         createFolderBtn.OnClick = function()
             local folderName = "merged"
@@ -922,7 +922,7 @@ function MaterialPresetsMenu:RenderExportPresetRow(parentTab, obj, uuid, onDelet
     local colorBox = uiColorCell:AddColorEdit("##" .. obj.DisplayName)
     local nameInput = nameCell:AddInputText("##" .. obj.DisplayName .. "NameInput", obj.DisplayName)
     local manageBtn = manageCell:AddImageButton("##" .. obj.DisplayName .. "ThreeDots", RB_ICONS.Three_Dots,
-        IMAGESIZE.ROW)
+        IMAGESIZE.FRAME)
 
     colorBox.Color = obj.UIColor
     colorBox.NoInputs = true

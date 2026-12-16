@@ -207,24 +207,35 @@ function Commands.SnapToParent(targets, onlyRotation, onlyPosition)
 end
 
 --- @param targets GUIDSTRING[]
-function Commands.DeleteCommand(targets)
+--- @param collections GUIDSTRING[]?
+function Commands.DeleteCommand(targets, collections)
     targets = RBUtils.NormalizeGuidList(targets)
     if #targets == 0 then return end
 
     local spawned = targets
+    collections = collections or {}
 
     for _, guid in ipairs(targets) do
         EntityStore:RemoveEntity(guid)
+    end
+    for _, guid in ipairs(collections) do
+        EntityStore:RemoveCollection(guid)
     end
 
     NetChannel.Delete:SendToServer({ Guid = targets })
 
     HistoryManager:PushCommand({
         Undo = function()
+            for _, guid in ipairs(collections) do
+                EntityStore:RestoreCollection(guid)
+            end
             NetChannel.Restore:SendToServer({ Guid = spawned })
         end,
         Redo = function()
             NetChannel.Delete:SendToServer({ Guid = spawned })
+            for _, guid in ipairs(collections) do
+                EntityStore:RemoveCollection(guid)
+            end
         end,
         Description = "Delete Entities"
     })

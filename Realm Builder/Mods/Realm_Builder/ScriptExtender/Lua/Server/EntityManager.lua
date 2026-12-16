@@ -534,7 +534,6 @@ function EntityManager:GetAllEntitiesForClients()
         if item then
             table.insert(items, item)
         else
-            Warning("Prop not found for guid: " .. tostring(prop.Guid))
         end
     end
     return items
@@ -579,7 +578,7 @@ function EntityManager:GetEntities(guids)
         if entity then
             table.insert(items, entity)
         else
-            Warning("Prop not found for guid: " .. tostring(guid))
+            Warning("Entity not found for guid: " .. tostring(guid))
         end
     end
     return items

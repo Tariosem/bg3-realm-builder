@@ -153,3 +153,16 @@ function ImguiHelpers.CreateRadioButtonOptionFromBitmask(enumType)
     end)
     return options
 end
+
+--- @param element ExtuiStyledRenderable
+--- @param selectable ExtuiSelectable
+function ImguiHelpers.LinkElementToSelectable(element, selectable)
+    if not element or not selectable then return end
+
+    element.OnHoverEnter = function()
+        selectable.Highlight = true
+    end
+    element.OnHoverLeave = function()
+        selectable.Highlight = false
+    end
+end

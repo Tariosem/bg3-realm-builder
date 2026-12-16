@@ -215,8 +215,7 @@ function VisualResourceManager:PopulateFolderTrie()
     local now = Ext.Timer.MonotonicTime()
 
     for id, res in pairs(self.Data) do
-        local s = RBStringUtils.GetPathAfterData(res.SourceFile or "")
-        local paths = RBStringUtils.SplitByString(s, "/")
+        local paths = RBStringUtils.SplitByString(res.Path or "", "/")
 
         local trieNode = self.CachedTrie
         local pathCnt = #paths

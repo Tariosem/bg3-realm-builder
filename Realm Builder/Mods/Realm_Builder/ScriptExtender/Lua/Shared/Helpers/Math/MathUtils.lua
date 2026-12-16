@@ -222,23 +222,24 @@ function MathUtils.SaveLocalRelativeRotOffset(childUuid, parentUuid)
     return relativeQuat
 end
 
---- @param pivotTransform Transform
+--- @param parentTransform Transform
 --- @param transform Transform
+--- @param parentRotInv quat?
 --- @return Transform|nil relativeTransform
-function MathUtils.WorldToParentSpace(pivotTransform, transform)
-    if not pivotTransform or not transform then return nil end
+function MathUtils.WorldToParentSpace(parentTransform, transform, parentRotInv)
+    if not parentTransform or not transform then return nil end
 
     local eml = Ext.Math
-    local parentRotInv = eml.QuatInverse(pivotTransform.RotationQuat)
-    local offset = eml.Sub(transform.Translate, pivotTransform.Translate)
+    parentRotInv = parentRotInv or eml.QuatInverse(parentTransform.RotationQuat)
+    local offset = eml.Sub(transform.Translate, parentTransform.Translate)
     --- @diagnostic disable-next-line
     local rotated = eml.QuatRotate(parentRotInv, offset)
-    local localOffset = eml.Div(rotated, pivotTransform.Scale)
+    local localOffset = eml.Div(rotated, parentTransform.Scale)
 
     return {
         Translate = localOffset,
         RotationQuat = eml.QuatMul(parentRotInv, transform.RotationQuat),
-        Scale = eml.Div(transform.Scale, pivotTransform.Scale),
+        Scale = eml.Div(transform.Scale, parentTransform.Scale),
     }
 end
 

@@ -151,7 +151,7 @@ function EffectsMenu:RenderCustomEffects(parent)
 
     customEffectsTable.ColumnDefs[1] = { WidthFixed = true }
     customEffectsTable.ColumnDefs[2] = { WidthStretch = true }
-    local imageSize = IMAGESIZE.MEDIUM
+    local imageSize = IMAGESIZE.FRAME
 
     local managePopup = parent:AddPopup("ManageEffectPopup")
     local selectedEntry = nil --[[@type RB_CustomEffectData]]
@@ -217,7 +217,7 @@ function EffectsMenu:RenderCustomEffects(parent)
             local effectSelectable = effectCell:AddSelectable(entry.DisplayName)
             effectButton:Tooltip():AddText(entry.DisplayName or "Unknown Effect")
 
-            StyleHelpers.ApplyImageButtonHoverStyle(effectButton)
+            ImguiHelpers.LinkElementToSelectable(effectButton, effectSelectable)
 
             local function onClick()
                 effectSelectable.Selected = false
@@ -323,6 +323,7 @@ function EffectsMenu:RenderCustomEffects(parent)
             createPopup:Open()
         end
 
+        ImguiHelpers.LinkElementToSelectable(createEffectButton, createSelectable)
         createEffectButton.OnClick = onClick
         createSelectable.OnClick = onClick
     end

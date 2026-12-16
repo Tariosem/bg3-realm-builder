@@ -360,6 +360,7 @@ function TransformGizmo:SetupActionSubscriptions()
         end
 
         if not changed then return end
+        if e.CanPreventAction then e:PreventAction() end
         self:RestartDragging(mouseRay, axes)
     end)
 

@@ -980,7 +980,7 @@ function VisualTab:RenderAttachmentEditors()
             end
         end, "##" .. tostring(attIndex))
 
-        local meshTypeIcon = attachNode:AddTreeIcon(RB_ICONS.Box, IMAGESIZE.ROW)
+        local meshTypeIcon = attachNode:AddTreeIcon(RB_ICONS.Box, IMAGESIZE.FRAME)
         meshTypeIcon.Tint = meshColor
         meshTypeIcon.SameLine = true
 
@@ -1038,7 +1038,7 @@ function VisualTab:RenderAttachmentEditors()
                 end
             end, "##" .. tostring(attIndex) .. "::" .. tostring(descIndex)))
 
-            local typeIcon = objNode:AddTreeIcon(RB_ICONS.Bounding_Box, IMAGESIZE.ROW)
+            local typeIcon = objNode:AddTreeIcon(RB_ICONS.Bounding_Box, IMAGESIZE.FRAME)
             typeIcon.Tint = modelColor
 
             local matName = obj.Renderable.ActiveMaterial.Material.Name
@@ -1173,7 +1173,7 @@ function VisualTab:RenderObjectEditor()
                 liveObj.Model.IndexCount = idx_cnt_lookup[modelId] or 0
             end
         end, "##" .. tostring(descIndex))
-        materialNode:AddTreeIcon(RB_ICONS.Bounding_Box, IMAGESIZE.ROW).Tint = modelColor
+        materialNode:AddTreeIcon(RB_ICONS.Bounding_Box, IMAGESIZE.FRAME).Tint = modelColor
 
         local function getliveMat()
             local visual = self:GetVisual(self.guid)
