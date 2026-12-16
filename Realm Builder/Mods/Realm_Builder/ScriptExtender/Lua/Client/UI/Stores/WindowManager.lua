@@ -1,5 +1,5 @@
 --- @class WindowManager
---- @field RegisterWindow fun(guid: string, displayName: string, iType: string, instance: any, pos: vec2 | nil, size: vec2 | nil): ExtuiWindow
+--- @field RegisterWindow fun(guid: string, displayName: string, pos: vec2 | nil, size: vec2 | nil): ExtuiWindow
 --- @field DeleteWindow fun(handle: ExtuiWindow): boolean
 --- @field IsWindowValid fun(handle: ExtuiWindow): boolean
 --- @field CheckWindowExists fun(guid: string, iType: string): boolean, Class|nil

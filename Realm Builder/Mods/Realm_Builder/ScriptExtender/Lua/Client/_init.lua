@@ -217,27 +217,32 @@ local function Realm_Builder_Population()
     }
 
     local longest = -1
+    local longestCnt = -1
     RBPrintPurple("[REALM BUILDER]: Population complete")
     _P("")
     if sumCnt >= 0 then
         local toPrint = {}
         for k, v in RBUtils.SortedPairs(cnts) do
             longest = math.max(longest, #k)
+            longestCnt = math.max(longestCnt, #tostring(v))
             table.insert(toPrint, { k, v })
         end
         for k, v in RBUtils.SortedPairs(populateInfoTable) do
             longest = math.max(longest, #k)
+            longestCnt = math.max(longestCnt, #tostring(v.Count))
             table.insert(toPrint, { k, v.Count, v.Time })
         end
 
-        RBPrintPurple(RBStringUtils.PadSuffix("RootTemplate:", longest + 2 + 4) .. " " .. sumCnt .. " time: " .. itemsElapsed .. " ms")
+        local cntStr = RBStringUtils.PadSuffix(tostring(sumCnt), longestCnt + 2)
+        RBPrintPurple(RBStringUtils.PadSuffix("RootTemplate:", longest + 2 + 4) .. " " .. cntStr .. " time: " .. itemsElapsed .. " ms")
         local other = false
         for _, info in pairs(toPrint) do
             if not other and info[3] then
                 RBPrintPurple("\nOther Resources:")
                 other = true
             end
-            RBPrintPurple("    " .. RBStringUtils.PadSuffix(info[1] .. ":", longest + 2) .. " " .. info[2] .. (info[3] and (" time: " .. info[3] .. " ms") or ""))
+            local cntStr = RBStringUtils.PadSuffix(tostring(info[2]), longestCnt + 2)
+            RBPrintPurple("    " .. RBStringUtils.PadSuffix(info[1] .. ":", longest + 2) .. " " .. cntStr .. (info[3] and (" time: " .. info[3] .. " ms") or ""))
         end
     end
 
