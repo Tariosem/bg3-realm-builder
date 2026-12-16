@@ -676,6 +676,14 @@ function EntityStore:RemoveCollection(colId)
         return
     end
 
+    if self.Tree:IsLeaf(colId) then
+        Warning("Attempt to destory a group that is not a tree")
+        return
+    end
+
+    local parentKey = self.Tree:GetParentKey(colId)
+    if parentKey == self.Tree.GetRootKey() then parentKey = nil end
+
     local suc = self.Tree:RemoveButKeepChildren(colId)
 
     if not suc then
@@ -684,24 +692,71 @@ function EntityStore:RemoveCollection(colId)
     end
 
     removeName(groupName)
-    cachedToRestore[colId] = groupName
+    cachedToRestore[colId] = {
+        DisplayName = groupName,
+        Parent = parentKey
+    }
 
     return suc
+end
+
+function EntityStore:CascadeRemoveCollection(colId)
+    local groupName = GuidToDisplayName[colId]
+
+    if not groupName then
+        Warning("Attempt to destory a unknown group")
+        return
+    end
+
+    if self.Tree:IsLeaf(colId) then
+        return
+    end
+
+    local node = self.Tree:Find(colId)
+    for childColId, _ in pairs(node or {}) do
+        self:CascadeRemoveCollection(childColId)
+    end
+
+    local parentKey = self.Tree:GetParentKey(colId)
+    if parentKey == self.Tree.GetRootKey() then parentKey = nil end
+
+    local suc = self.Tree:RemoveButKeepChildren(colId)
+
+    if not suc then
+        Warning("Failed to destory group: " .. groupName)
+        return
+    end
+
+    removeName(groupName)
+    cachedToRestore[colId] = {
+        DisplayName = groupName,
+        Parent = parentKey
+    }
+
+    return suc
+
 end
 
 --- @param colId string
 --- @return boolean?
 function EntityStore:RestoreCollection(colId)
-    local groupName = cachedToRestore[colId]
+    local store = cachedToRestore[colId]
 
-    if not groupName then
+    if not store then
         Warning("Attempt to restore a unknown group")
         return
     end
 
-    local finalName = addName(groupName, colId)
+    local finalName = addName(store.DisplayName, colId)
+    if store.Parent and not self.Tree:Find(store.Parent) then
+        if cachedToRestore[store.Parent] then
+            self:RestoreCollection(store.Parent)
+        else
+            -- do nothing
+        end
+    end
 
-    self.Tree:AddTree(colId)
+    self.Tree:AddTree(colId, store.Parent)
 
     cachedToRestore[colId] = nil
 
@@ -732,18 +787,12 @@ end
 --- @param tree treeNode
 --- @param collectionNames table<string, string> 
 function EntityStore:CreateCollecitonTree(rootKey, rootName, tree, collectionNames)
-    _P("Building Collection Tree")
-
     local finalName, rootId = self:RegisterCollection(rootKey, rootName)
 
     if not finalName or not rootId then
         Warning("Failed to create collection tree with root name: " .. rootName)
         return
     end
-
-    _P("Root Name: " .. finalName)
-    _D(collectionNames)
-    _D(tree)
 
     --- @type {Node: treeNode, ParentKey:string}
     local stack = { { Node = tree, ParentKey = rootId } }

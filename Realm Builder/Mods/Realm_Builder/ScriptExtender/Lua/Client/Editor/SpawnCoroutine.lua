@@ -41,6 +41,11 @@ local function spawnPrefab(prefabObj, entInfo)
 
     local reqId = getSpawnId()
     local folderName = prefabObj.Name
+    local cnt = 1
+    while EntityStore:GetDisplayName(folderName) do
+        cnt = cnt + 1
+        folderName = prefabObj.Name .. "_" .. RBStringUtils.PadNumber(cnt, 3)
+    end
 
     local function pushCommand()
         HistoryManager:PushCommand({
@@ -287,6 +292,7 @@ function Commands.SpawnPreset(data)
         HistoryManager:PushCommand({
             Undo = function()
                 NetChannel.Delete:SendToServer({ Guid = spawnedGuids })
+                EntityStore:CascadeRemoveCollection(data.RootKey)
             end,
             Redo = function()
                 NetChannel.Restore:SendToServer({ Guid = spawnedGuids })
@@ -346,9 +352,6 @@ function Commands.SpawnPreset(data)
         firstData.Tree = data.Tree
         firstData.Collections = data.Collections
     end
-
-    Debug("Spawning preset: " .. data.Name)
-    RainbowDumpTable(spawnedList)
 
     for _, entData in pairs(spawnedList) do
         spawnNode(entData)

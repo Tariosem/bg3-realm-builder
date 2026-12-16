@@ -101,6 +101,8 @@ function TreeList:Render()
     self.listWindow.OnClick = function ()
         self:ClearSelection()
     end
+    --- @diagnostic disable-next-line
+    self:SetupSlot(self.listWindow)
     Ext.OnNextTick(function()
         self.listWindow.Size = { -20 * SCALE_FACTOR, 800 * SCALE_FACTOR }
     end)
@@ -398,9 +400,6 @@ function TreeList:RenderList(onComplete)
         end
         --sampleProfile("Finished creating UI elements")
 
-        local lastSlot = row:AddCell():AddButton("##LastSlot")
-        self:SetupSlot(lastSlot)
-
         for key, ele in pairs(keyToSelectable) do
             if outerSuspended then
                 self.panel.Disabled = false
@@ -424,15 +423,6 @@ function TreeList:RenderList(onComplete)
             yieldThread()
         end
         --sampleProfile("Finished setting up arrows")
-
-        for key, slot in pairs(keyToSlot) do
-            if outerSuspended then
-                self.panel.Disabled = false
-                return
-            end
-            self:SetupSlot(slot, key)
-            yieldThread()
-        end
 
         self:IterativeShow(TreeTable.GetRootKey())
         self:OnRendered()
@@ -812,15 +802,6 @@ end
 
 --- @param slot ExtuiButton
 function TreeList:SetupSlot(slot, key)
-    local slotHeight = self.slotHeight
-    slot.Size = { -EPSILON, slotHeight }
-
-    slot:SetColor("Button", {0,0,0,0})
-    slot:SetColor("ButtonHovered", {0,0,0,0})
-    slot:SetColor("ButtonActive", {0,0,0,0})
-
-    slot:SetColor("DragDropTarget", {1,1,1,1})
-    slot:SetColor("DragDropTargetBg", {1, 1, 1, 1})
 
     slot.UserData = slot.UserData or {}
     slot.UserData.Key = key

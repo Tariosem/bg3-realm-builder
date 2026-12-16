@@ -500,6 +500,7 @@ function OutlinerMenu:SetupTree(sel)
     sel.OnRightClick = self.TreeOnRightClick
 end
 
+--- @return string[]
 function OutlinerMenu:DecideSelectedKeys()
     local selected = {}
     for key, a in pairs(self.propTreeList:GetSelectedItems()) do
@@ -631,57 +632,42 @@ function OutlinerMenu:CommonContext()
         local target = self:DecideSelectedKeys()
         local tree = EntityStore.Tree
 
-        -- map of selected keys for quick ancestor checks
-        local selectedMap = {}
-        for _, k in ipairs(target) do selectedMap[k] = true end
+        local collectionSet = {}
+        local entitySet = {}
 
-        local collectionsToRemove = {}
-        local entitiesSet = {}
+        local keyToDepth = {}
 
-        local function collectLeafGuids(node)
-            if not node then return end
-            for childKey, _ in pairs(node) do
-                if tree:IsLeaf(childKey) then
-                    entitiesSet[childKey] = true
-                else
-                    local childNode = tree:Find(childKey)
-                    if childNode then
-                        collectLeafGuids(childNode)
-                    end
-                end
-            end
-        end
-
-        for _, key in ipairs(target) do
+        local stack = target
+        while #stack > 0 do
+            local key = table.remove(stack)
+            keyToDepth[key] = tree:GetDepth(key)
             if tree:IsLeaf(key) then
-                entitiesSet[key] = true
+                entitySet[key] = true
             else
-                -- skip traversal if any ancestor of this collection is also selected
-                local parent = tree:GetParentKey(key)
-                local skip = false
-                while parent do
-                    if selectedMap[parent] then
-                        skip = true
-                        break
-                    end
-                    parent = tree:GetParentKey(parent)
-                end
-
-                if not skip then
-                    table.insert(collectionsToRemove, key)
-                    local node = tree:Find(key)
-                    collectLeafGuids(node)
+                collectionSet[key] = true
+                local node = tree:Find(key)
+                for childKey in pairs(node) do
+                    table.insert(stack, childKey)
                 end
             end
         end
 
         local entities = {}
-        for guid, _ in pairs(entitiesSet) do
+        for guid, _ in pairs(entitySet) do
             table.insert(entities, guid)
         end
 
-        if #entities > 0 then
-            Commands.DeleteCommand(entities, collectionsToRemove)
+        local collections = {}
+        for guid, _ in pairs(collectionSet) do
+            table.insert(collections, guid)
+        end
+        -- delete from deep to shallow to avoid deleting parent before child
+        table.sort(collections, function(a, b)
+            return keyToDepth[a] > keyToDepth[b]
+        end)
+
+        if #entities > 0 or #collectionSet > 0 then
+            Commands.DeleteCommand(entities, collections)
         end
 
         self.propTreeList:ClearSelection()
