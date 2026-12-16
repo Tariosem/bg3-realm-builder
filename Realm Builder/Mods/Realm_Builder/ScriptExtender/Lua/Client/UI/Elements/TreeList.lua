@@ -1,5 +1,9 @@
 --- @alias TreeKey any
 
+--- @class TreeList.InputStates
+--- @field GroupSelect boolean
+--- @field MultiSelect boolean
+
 --- @class TreeList
 --- @field parent ExtuiTreeParent
 --- @field panel ExtuiTreeParent
@@ -16,6 +20,8 @@
 --- @field isVisible boolean
 --- @field label string
 --- @field keyField string
+--- @field recordedSelectedItems table<TreeKey, boolean>
+--- @field InputStates TreeList.InputStates
 --- @field ExpandAll fun(self:TreeList, key:TreeKey)
 --- @field CollapseAll fun(self:TreeList, key:TreeKey)
 --- @field RenderLeaf fun(self:TreeList, key:TreeKey, node:ExtuiTableCell, fixedCell:ExtuiTableCell):ExtuiSelectable
@@ -528,7 +534,7 @@ end
 
 function TreeList:SelectLogic(key, parent)
     if self.InputStates.MultiSelect then
-        -- do nothing, selectable will be marked selected by the selectable itself
+        self:ToggleSelected(key)
     elseif self.InputStates.GroupSelect then
         if self.lastSelectedKey and self.keyToIndex and self.keyToIndex[self.lastSelectedKey] and self.keyToIndex[key] then
             local lastSelectedKey = self.lastSelectedKey
